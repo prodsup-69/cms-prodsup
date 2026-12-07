@@ -31,7 +31,7 @@ Is the backend running? (PowerShell)
 
 ```powershell
 Get-NetTCPConnection -State Listen -LocalPort 8090 -ErrorAction SilentlyContinue  # listener + OwningProcess id
-Invoke-RestMethod http://127.0.0.1:8090/api/health                                 # "Health check passed"
+Invoke-RestMethod http://127.0.0.1:8090/api/health                                 # "API is healthy."
 Stop-Process -Id <OwningProcess>                                                   # stop it (or Ctrl+C in its terminal)
 ```
 
@@ -50,10 +50,6 @@ Stop-Process -Id <OwningProcess>                                                
 
 ## Deploy
 
-```bash
-./deploy/build.sh        # → dist/: linux binary, pb_public/, run.sh, supervisord.conf, env.example
-```
-
 There is no nginx on the app server: the binary serves both the API and the built frontend
 (`pb_public/`, with SPA fallback to `index.html`). HTTPS is terminated by Nginx Proxy Manager on
 the public-facing server, which reaches this server over WireGuard:
@@ -62,27 +58,104 @@ the public-facing server, which reaches this server over WireGuard:
 browser ──HTTPS──▶ Nginx Proxy Manager (public server) ──HTTP over WireGuard──▶ cms-prodsup (HTTP_ADDR)
 ```
 
-On the server (first time):
+The commands below run in **Git Bash** on the dev machine unless marked "on the server". Set the
+SSH target once per terminal:
 
-1. Copy `dist/*` to e.g. `~/cms-prodsup/`, then `cp env.example .env`, fill it in, and `chmod 600 .env`.
-   - `HTTP_ADDR`: this server's WireGuard IP and a port, e.g. `10.8.0.2:8090`. Not `127.0.0.1`,
-     because the proxy could not reach it, and not `0.0.0.0`, because the app would also listen on
-     the server's other networks.
-   - `APP_URL`: the public HTTPS URL (used in emailed links).
-2. `./cms-prodsup superuser upsert ...` and `./cms-prodsup instructor <email> NR --admin --password -`
-   (type the password and press Enter, so it stays out of the shell history).
-3. Install `supervisord.conf` (edit the paths and user first) and run `supervisorctl update`.
-4. In Nginx Proxy Manager, add a Proxy Host: your domain → scheme `http`, forward host = the
-   WireGuard IP, forward port = the port from `HTTP_ADDR`. On the SSL tab, request a certificate
-   and turn on Force SSL.
-5. Nothing to do for the client IP: a migration (`backend/migrations/1765200000_trusted_proxy.go`)
-   sets **Trusted proxy** to `X-Forwarded-For` (rightmost IP), so PocketBase sees each student's
-   real IP instead of the proxy's WireGuard IP and the per-IP rate limits apply per student. This
-   is only safe while `HTTP_ADDR` is reachable through the proxy alone.
-6. Back up `pb_data/` (the dashboard can schedule backups).
+```bash
+SERVER=nnnpooh@<server-wireguard-ip>    # or a Host alias from ~/.ssh/config
+```
 
-Updates: build, copy the new `cms-prodsup` and `pb_public/`, then `supervisorctl restart cms-prodsup`.
-Migrations run automatically on start.
+### 1. Build (dev machine)
+
+```bash
+./deploy/build.sh        # → dist/: linux binary, pb_public/, run.sh, supervisord.conf, env.example
+```
+
+`build.sh` cross-compiles a Linux binary (`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`) and builds the
+frontend into `pb_public/`. Nothing is built on the server, and `dist/` is not committed.
+
+### 2. First-time setup
+
+Copy everything (Git Bash has `scp`, `ssh` and `tar`, but no `rsync`):
+
+```bash
+ssh $SERVER 'mkdir -p ~/cms-prodsup ~/logs'
+scp dist/cms-prodsup dist/run.sh dist/env.example dist/supervisord.conf $SERVER:~/cms-prodsup/
+tar -C dist -czf - pb_public | ssh $SERVER 'cd ~/cms-prodsup && tar xzf -'
+```
+
+On the server:
+
+```bash
+cd ~/cms-prodsup
+
+# Files copied from Windows have no execute bit ("Permission denied" from supervisor)
+chmod +x cms-prodsup run.sh
+
+# Settings: fill in HTTP_ADDR, APP_URL and SMTP_* (see below)
+cp env.example .env
+nano .env
+chmod 600 .env                      # holds the Gmail app password
+
+# Strip Windows line endings (\r). Not needed if the files came from this repo with
+# .gitattributes in place, but harmless. Symptoms if missed:
+#   /usr/bin/env: 'bash\r': No such file or directory
+#   or values in .env silently ending in \r (bad listen address, SMTP login fails)
+sed -i 's/\r$//' run.sh .env supervisord.conf
+```
+
+- `HTTP_ADDR`: this server's WireGuard IP and a port, e.g. `10.8.0.2:8090`. Not `127.0.0.1`,
+  because the proxy could not reach it, and not `0.0.0.0`, because the app would also listen on
+  the server's other networks.
+- `APP_URL`: the public HTTPS URL (used in emailed links).
+
+Install the supervisor program (check the user name and paths in `supervisord.conf` first). It
+starts the server, which applies the migrations:
+
+```bash
+sudo cp supervisord.conf /etc/supervisor/conf.d/cms-prodsup.conf
+sudo supervisorctl reread && sudo supervisorctl update
+sudo supervisorctl status cms-prodsup          # → RUNNING
+curl http://<HTTP_ADDR>/api/health             # → "API is healthy."
+tail -n 50 ~/logs/cms-prodsup.err.log          # if it is not RUNNING
+```
+
+Create the accounts (after the server has started once, so the migrations have added the
+instructor fields):
+
+```bash
+./cms-prodsup superuser upsert you@example.com '<password>'      # dashboard login (/_/)
+./cms-prodsup instructor nr@cmu.ac.th NR --name "..." --admin --password -
+```
+
+`--password -` reads the password from stdin: type it and press Enter, so it stays out of the
+shell history.
+
+In Nginx Proxy Manager (public server), add a Proxy Host: your domain → scheme `http`, forward
+host = the WireGuard IP, forward port = the port from `HTTP_ADDR`. On the SSL tab, request a
+certificate and turn on Force SSL. Then open `https://<domain>/` and `https://<domain>/_/`.
+
+Client IPs: nothing to do. A migration (`backend/migrations/1765200000_trusted_proxy.go`) sets
+**Trusted proxy** to `X-Forwarded-For` (rightmost IP), so PocketBase sees each student's real IP
+instead of the proxy's WireGuard IP and the per-IP rate limits apply per student. This is only
+safe while `HTTP_ADDR` is reachable through the proxy alone.
+
+Back up `pb_data/` (the dashboard can schedule backups).
+
+### 3. Updates
+
+```bash
+./deploy/build.sh
+scp dist/cms-prodsup dist/run.sh $SERVER:~/cms-prodsup/
+tar -C dist -czf - pb_public | ssh $SERVER 'cd ~/cms-prodsup && rm -rf pb_public && tar xzf -'
+ssh -t $SERVER 'cd ~/cms-prodsup && chmod +x cms-prodsup run.sh && sed -i "s/\r$//" run.sh && sudo supervisorctl restart cms-prodsup'
+```
+
+- The `tar | ssh` line sends `pb_public/` as one compressed stream and replaces the old folder,
+  so stale hashed assets do not pile up. The site has no frontend for about a second meanwhile.
+- `chmod +x` is needed every time: the new binary overwrites the old one without the execute bit.
+- `ssh -t` gives `sudo` a terminal to ask for the password.
+- `.env` and `pb_data/` are never touched. Migrations run automatically on start.
 
 Tesseract (needed from phase 4): run `pixi install` in a checkout on the server. The
 `linux-64` environment includes `tha.traineddata`.

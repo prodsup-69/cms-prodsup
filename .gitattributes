@@ -1,2 +1,6 @@
 # SCM syntax highlighting & preventing 3-way merges
 pixi.lock merge=binary linguist-language=YAML linguist-generated=true -diff
+
+# Scripts and configs that run on Linux: always LF, even with core.autocrlf=true on Windows
+*.sh text eol=lf
+deploy/** text eol=lf

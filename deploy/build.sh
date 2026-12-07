@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a Linux release into dist/: one binary + the built frontend.
 #   ./deploy/build.sh            → dist/cms-prodsup, dist/pb_public/
-# Then copy dist/ to the server (see deploy/README.md).
+# Then copy dist/ to the server (see "Deploy" in the root README.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
