@@ -1,7 +1,7 @@
 # CMS ProdSup 2026 — Plan
 
 Mini CMS for a course taught by 3 instructors (**NR**, **AC**, **SR**). Students log in with their
-university email to see raw scores (individual + project), submit instructor-evaluation evidence,
+registered email (normally @cmu.ac.th; any domain is accepted) to see raw scores (individual + project), submit instructor-evaluation evidence,
 and review their project teammates.
 
 Course code: **255217**.
@@ -196,6 +196,7 @@ UTF-8 with or without BOM (Excel). **Empty cell = no change** (never deletes).
 student_id,email,name,section,NR_project,AC_project,SR_project
 650610748,kittiisak_b@cmu.ac.th,กิตติศักดิ์ บัณฑิต,001,G26,,
 ```
+Email: any domain, basic format check only (unique across users).
 Missing projects are created (owner + code). Manual UI also available: create student, create
 project, move student between projects, list unassigned per instructor.
 

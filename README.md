@@ -1,7 +1,7 @@
 # CMS ProdSup 255217
 
-Mini CMS for course 255217: students log in with their @cmu.ac.th email to see scores and do
-peer review. Plan: [`_note/plan.md`](_note/plan.md).
+Mini CMS for course 255217: students log in with their registered email (normally @cmu.ac.th,
+but any domain is accepted) to see scores and do peer review. Plan: [`_note/plan.md`](_note/plan.md).
 
 - `backend/` — PocketBase v0.40 as a Go app (schema in `backend/migrations/`, hooks and routes in Go)
 - `frontend/` — React + Vite + TanStack Query + Tailwind/daisyUI; built into `backend/pb_public`
