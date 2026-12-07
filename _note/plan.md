@@ -318,12 +318,38 @@ Default level descriptions (editable per round):
 
 ## 10. Build phases
 
-1. **Foundation** — Go migrations for all collections, roles, auth (OTP + unknown-email error + set password), Gmail SMTP, frontend routing/layout/login.
-2. **Setup** — student/project CSV import with preview, manual CRUD, membership moves, unassigned check.
-3. **Scores** — assessments/components, individual CSV (wide), project CSV (long) + form, instructor table, `/api/me/scores` + student page, visibility.
-4. **Peer review** — rounds, student form, instructor matrix/export.
-5. **Evaluation guard** — upload + browser resize, queue worker, OCR + keyword scoring (tune on sample images), instructor review, unlock computation, OCR modes.
-6. **Deploy & load test** — pixi linux-64 + Thai data, build frontend into `pb_public`, supervisord, simulate 200 students × 4 uploads.
+**MVP = phases 1–3** (students log in, check their scores, do peer review). The evaluation guard
+(phase 4) is second priority. All three instructors teach their third of the class at the same time,
+so the MVP must work for NR, AC and SR from day one.
+
+Migrations are added per phase (only the collections that phase needs), not all up front.
+
+1. **Foundation (DB, auth, roster, deploy)**
+   - Migrations: `users`, `projects`, `project_members`, `settings`.
+   - Auth: OTP (10 min) + unknown-email error + set password, Gmail SMTP, OTP rate limit.
+   - Frontend: routing, student (TH) / instructor (EN) layouts, login + set-password pages.
+   - Roster: student/project CSV import with dry-run preview (first use of the shared
+     preview → commit pattern), manual CRUD, membership moves, unassigned check per instructor.
+   - **Deploy skeleton to the server**: pixi `linux-64`, frontend built into `pb_public`, supervisord,
+     real Gmail SMTP from the server, `pb_data/` backup.
+   - **Tesseract spike** (~1 h): run Thai OCR on `_previous_version/prototype/src/images/` to check the
+     keywords are readable. Informs phase 4b; no app code.
+2. **Student scores**
+   - Migrations: `assessments`, `assessment_components`, `individual_scores`, `project_scores`.
+   - Individual CSV (wide), project CSV (long) + form, instructor table, visibility.
+   - `/api/me/scores` + student page.
+   - `scores_unlocked` computation introduced here, checking guard flags only (both off by default → always unlocked).
+3. **Peer review** — *end of MVP*
+   - Migrations: `peer_rounds`, `peer_reviews`.
+   - Rounds (per owner, open/close, editable levels), student form, instructor matrix,
+     missing list, CSV export.
+   - `peerOK` added to the unlock computation (peer guard works without OCR, so it can be on in the MVP).
+4. **Evaluation guard** (second priority)
+   - **4a. Upload & manual review** — `eval_submissions` migration, 4 slots + browser resize, queue
+     worker, queue #, polling, instructor approve/reject/override, `evalOK` in unlock.
+     Usable on its own with `ocr_mode = manual` or `approve_all`.
+   - **4b. OCR** — tesseract + weighted fuzzy keyword scoring tuned on sample images, `auto` mode,
+     load test (200 students × 4 uploads).
 
 ## 11. Assumptions to confirm during build
 - Setup (students, projects, memberships) is admin-only; instructors read only.
