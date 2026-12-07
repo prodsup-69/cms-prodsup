@@ -36,6 +36,7 @@ func main() {
 	registerRosterHooks(app)
 	registerScoreHooks(app)
 	registerUnlockHooks(app)
+	registerPeerHooks(app)
 	app.RootCmd.AddCommand(newInstructorCommand(app))
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
@@ -46,6 +47,7 @@ func main() {
 		registerAuthRoutes(se)
 		registerRosterRoutes(se)
 		registerScoreRoutes(se)
+		registerPeerRoutes(se)
 
 		// settings may have changed while the server was down (dashboard, migrations)
 		if err := recomputeAllUnlocked(se.App); err != nil {

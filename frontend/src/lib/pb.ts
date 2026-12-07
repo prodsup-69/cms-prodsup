@@ -91,3 +91,27 @@ export interface ProjectScore extends RecordModel {
 export function canWrite(user: User | null, owner: Owner): boolean {
   return !!user && (user.is_admin || user.instructor_code === owner);
 }
+
+export interface PeerLevel {
+  score: number;
+  th: string;
+  en: string;
+}
+
+export interface PeerRound extends RecordModel {
+  owner: Owner;
+  title: string;
+  is_open: boolean;
+  levels: PeerLevel[] | null;
+  created: string;
+}
+
+export interface PeerReview extends RecordModel {
+  round: string;
+  project: string;
+  reviewer: string;
+  reviewee: string;
+  score: number;
+  comment: string;
+  updated: string;
+}

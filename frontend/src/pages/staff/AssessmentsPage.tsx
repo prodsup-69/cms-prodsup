@@ -147,13 +147,15 @@ export default function AssessmentsPage() {
                     className="toggle toggle-sm toggle-success"
                     checked={a.visible_to_student}
                     disabled={!editable || run.isPending}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      // read now: the controlled input is reset before the mutation runs
+                      const visible = e.target.checked;
                       run.mutate(() =>
                         pb.collection('assessments').update(a.id, {
-                          visible_to_student: e.target.checked,
+                          visible_to_student: visible,
                         }),
-                      )
-                    }
+                      );
+                    }}
                   />
                 </td>
                 <td>
@@ -322,11 +324,10 @@ function ComponentList({
             title="Visible to students"
             checked={c.visible_to_student}
             disabled={!editable}
-            onChange={(e) =>
-              void act(() =>
-                col.update(c.id, { visible_to_student: e.target.checked }),
-              )
-            }
+            onChange={(e) => {
+              const visible = e.target.checked;
+              void act(() => col.update(c.id, { visible_to_student: visible }));
+            }}
           />
           <span className={c.visible_to_student ? '' : 'opacity-50'}>
             {c.name}

@@ -11,6 +11,7 @@ export default function StaffLayout() {
     { to: '/staff/scores', label: 'Scores' },
     { to: '/staff/assessments', label: 'Assessments' },
     { to: '/staff/upload', label: 'Upload scores' },
+    { to: '/staff/peer', label: 'Peer review' },
     ...(user?.is_admin ? [{ to: '/staff/import', label: 'Import' }] : []),
   ];
   return (

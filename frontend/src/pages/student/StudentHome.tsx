@@ -94,8 +94,9 @@ function LockChecklist({ status }: { status: MyScores['status'] }) {
     status.peerGuard && {
       label: 'ประเมินเพื่อนร่วมกลุ่ม (peer review)',
       done: status.peerOK,
+      to: '/me/peer',
     },
-  ].filter((x) => !!x);
+  ].filter((x) => !!x) as { label: string; done: boolean; to?: string }[];
 
   return (
     <div className="card bg-base-100 shadow-sm">
@@ -112,7 +113,13 @@ function LockChecklist({ status }: { status: MyScores['status'] }) {
               >
                 {it.done ? 'เสร็จแล้ว' : 'ยังไม่เสร็จ'}
               </span>
-              {it.label}
+              {it.to && !it.done ? (
+                <Link to={it.to} className="link">
+                  {it.label}
+                </Link>
+              ) : (
+                it.label
+              )}
             </li>
           ))}
         </ul>

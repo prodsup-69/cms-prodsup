@@ -327,8 +327,9 @@ so the MVP must work for NR, AC and SR from day one.
 
 Migrations are added per phase (only the collections that phase needs), not all up front.
 
-**Progress (2026-12-07):** phase 1 ✅ done and deployed · phase 2 ✅ done and tested locally with
-real data (see notes below), not yet committed or deployed · phase 3 next · phase 4 not started.
+**Progress (2026-12-07):** phase 1 ✅ done and deployed · phase 2 ✅ done and committed, not yet
+deployed · phase 3 ✅ built, backend tested against a copy of the dev DB, UI type-checked but not
+yet clicked through; not committed or deployed · phase 4 not started.
 
 1. **Foundation (DB, auth, roster, deploy)** ✅
    - Migrations: `users`, `projects`, `project_members`, `settings`.
@@ -407,6 +408,37 @@ real data (see notes below), not yet committed or deployed · phase 3 next · ph
   is what caused the "missing assessment / missing component" errors during testing).
 - **Deploy checklist for phase 2:** `./deploy/build.sh`, copy binary + `pb_public` (README §3);
   the new migration runs on start; no new env settings.
+
+### Phase 3 notes (built 2026-12-07)
+- **Backend:** migration `1765400000_phase3_peer.go` (`peer_rounds`, `peer_reviews`); `peer.go`
+  (hooks, `GET /api/me/peer`, `PUT /api/me/peer/{round}`, `peerIndex` used by the unlock check);
+  `unlock.go` now checks `peerOK` and has `recomputeUnlocked(app, ids)`.
+- **Rules:** rounds: read any instructor, write owner instructor or admin. Reviews: read any
+  instructor; no collection writes (superuser only); students write via the custom route, which
+  checks round open + reviewee is a current teammate + score integer 0–4.
+- **Decisions made during the build:**
+  - Rounds are created **closed**; the instructor opens them. Deleting a round deletes its reviews
+    (confirm dialog). A round's owner cannot change once it has reviews.
+  - `levels` is stored as `[{score, th, en}]`; the hook always fills in all five levels, empty text
+    falls back to the default.
+  - "Reviewed" = a review exists for (round, reviewer, reviewee), whatever its project snapshot.
+    If two students move to a new project together, the old review still counts; re-saving updates
+    the snapshot to the current project.
+  - Partial saves are accepted by the API; the student form requires a score for every teammate
+    before **บันทึก** is enabled and always sends all of them.
+  - Recompute triggers: review saved/deleted → reviewer; membership created/moved/deleted → every
+    member of the old and new project; round created/updated/deleted → all students.
+  - Instructor page builds the matrix and CSVs client-side from `peer_reviews` + roster. Matrix rows
+    and columns are **current** members; "average received" uses every review received in the round.
+    Exports: `<owner>_peer_reviews.csv` (raw rows) and `<owner>_peer_averages.csv`
+    (`student_id,name,section,project,reviews_received,average_received,teammates,reviewed_teammates`).
+- **Verified (API, copy of dev DB):** guard on + round open locks the team; self-review, score 5,
+  score 2.5, non-teammate rejected (400); students cannot write `peer_reviews` (403) and get an empty
+  list when reading it; partial save keeps the lock, full save unlocks; closing the round unlocks
+  the rest; saving to a closed round → 400; a new member joining re-locks the team, leaving unlocks.
+- **Not built yet:** admin Settings page (guard toggles) — still via the dashboard (`/_/`).
+- **Deploy checklist for phase 3:** same as phase 2 (build, copy binary + `pb_public`); the new
+  migration runs on start; no new env settings.
 
 ### Tesseract spike results (2026-12-07, tesseract 5.5.5, `-l tha+eng`, 44 sample images, Windows)
 - Speed: ~0.7 s per image on average (max 2 s), about 4× faster than the 3 s estimate in §7.2.

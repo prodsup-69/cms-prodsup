@@ -19,43 +19,86 @@ func loadSettings(app core.App) (*core.Record, error) {
 }
 
 // computeUnlock works out the checklist for one student.
-//
-// Phase 2 only checks the guard flags: with a guard on, its item is not done
-// yet. Phase 3 adds the peer-review check, phase 4 the evaluation check.
 func computeUnlock(app core.App, settings *core.Record, studentID string) unlockStatus {
+	var idx *peerIndex
+	if settings != nil && settings.GetBool("peer_guard_enabled") {
+		var err error
+		if idx, err = loadPeerIndex(app, []string{studentID}); err != nil {
+			app.Logger().Error("load peer index", "error", err)
+		}
+	}
+	return computeUnlockWith(settings, idx, studentID)
+}
+
+// computeUnlockWith uses a preloaded peer index (nil = peer check fails
+// closed when the guard is on). Phase 4 adds the evaluation check.
+func computeUnlockWith(settings *core.Record, idx *peerIndex, studentID string) unlockStatus {
 	s := unlockStatus{}
 	if settings != nil {
 		s.EvalGuard = settings.GetBool("eval_guard_enabled")
 		s.PeerGuard = settings.GetBool("peer_guard_enabled")
 	}
 	s.EvalOK = !s.EvalGuard
-	s.PeerOK = !s.PeerGuard
+	s.PeerOK = !s.PeerGuard || (idx != nil && idx.peerDone(studentID))
 	s.Unlocked = s.EvalOK && s.PeerOK
 	return s
 }
 
 // recomputeAllUnlocked refreshes users.scores_unlocked for every student
-// (~200 rows: cheap). Run on startup and when settings change.
+// (~200 rows: cheap). Run on startup and when settings or rounds change.
 func recomputeAllUnlocked(app core.App) error {
+	return recomputeUnlocked(app, nil)
+}
+
+// recomputeUnlocked refreshes users.scores_unlocked for the given students
+// (all students when nil). Unknown ids are skipped.
+func recomputeUnlocked(app core.App, studentIDs []string) error {
 	settings, err := loadSettings(app)
 	if err != nil {
 		return err
 	}
-	students, err := app.FindRecordsByFilter("users", `role = "student"`, "", 0, 0)
+	var students []*core.Record
+	if studentIDs == nil {
+		students, err = app.FindRecordsByFilter("users", `role = "student"`, "", 0, 0)
+	} else {
+		students, err = app.FindRecordsByIds("users", dedupe(studentIDs))
+	}
 	if err != nil {
 		return err
 	}
+	var idx *peerIndex
+	if settings.GetBool("peer_guard_enabled") {
+		if idx, err = loadPeerIndex(app, studentIDs); err != nil {
+			return err
+		}
+	}
 	for _, st := range students {
-		want := computeUnlock(app, settings, st.Id).Unlocked
+		if st.GetString("role") != "student" {
+			continue
+		}
+		want := computeUnlockWith(settings, idx, st.Id).Unlocked
 		if st.GetBool("scores_unlocked") == want {
 			continue
 		}
+		// the users save hook recomputes too; that gives the same answer
 		st.Set("scores_unlocked", want)
 		if err := app.Save(st); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func dedupe(ss []string) []string {
+	seen := map[string]bool{}
+	out := ss[:0:0]
+	for _, s := range ss {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func registerUnlockHooks(app core.App) {

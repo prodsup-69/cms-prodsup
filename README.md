@@ -73,6 +73,23 @@ Stop-Process -Id <OwningProcess>                                                
   guard flags (both off by default, so everyone is unlocked). It is recomputed on startup, on
   user save and when `settings` change.
 
+## Phase 3 features (peer review)
+
+- **Rounds** (`/staff/peer`): per instructor (`peer_rounds.owner`), created closed, then opened /
+  closed. Several rounds can be open at once. Level descriptions (0–4, TH + EN) are editable per
+  round; empty text falls back to the default. Instructors manage their own rounds, admins any.
+- **Students** (`/me/peer`): `GET /api/me/peer` lists open rounds where the student has a project of
+  that instructor, with current teammates and the student's own reviews. `PUT /api/me/peer/{round}`
+  saves (upserts) 0–4 + optional comment per teammate while the round is open. Students never see
+  reviews they received; they cannot read `peer_reviews` (only instructors can, nobody writes it
+  through the collection API).
+- **Instructor view:** per-round stats, "not finished" list, per-project matrix (reviewer ×
+  reviewee, `*` = has comment, average received), and CSV export: raw reviews and per-student
+  averages.
+- **Unlock:** with `peer_guard_enabled`, `peerOK` = for every open round, the student has reviewed
+  all current teammates (no project / alone = nothing required). Recomputed when a review is
+  saved, when membership changes (the whole team), and for everyone when a round changes.
+
 ## Deploy
 
 There is no nginx on the app server: the binary serves both the API and the built frontend
