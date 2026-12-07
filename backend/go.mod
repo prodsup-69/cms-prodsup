@@ -3,6 +3,7 @@ module cms_prodsup_backend
 go 1.27.4
 
 require (
+	github.com/joho/godotenv v1.5.1
 	github.com/pocketbase/dbx v1.12.0
 	github.com/pocketbase/pocketbase v0.40.6
 	github.com/spf13/cast v1.10.0

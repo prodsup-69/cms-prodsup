@@ -16,3 +16,6 @@
 # PocketBase runtime data and built frontend
 pb_data/
 pb_public/
+
+# Local settings (copy from .env.example)
+.env

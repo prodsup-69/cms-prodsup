@@ -23,8 +23,8 @@ pnpm install
 pnpm dev
 ```
 
-Without SMTP, PocketBase cannot email login codes. For local testing, set the `SMTP_*`
-variables (see `deploy/env.example`) before `go run . serve`. Or log in as an instructor
+Without SMTP, PocketBase cannot email login codes. For local testing, `cp .env.example .env`
+in `backend/` and fill in the `SMTP_*` values (loaded on startup). Or log in as an instructor
 with the password given to the `instructor` command, or use the dashboard's impersonate option.
 
 Is the backend running? (PowerShell)

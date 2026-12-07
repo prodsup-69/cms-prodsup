@@ -38,7 +38,7 @@ Students never write scores and never see peer-review scores they received.
 
 - Auth collection `users`, **pre-registered only** (no public sign-up; `createRule` = admin only).
 - **Email + one-time code (PocketBase OTP)**. OTP valid **10 minutes** (Gmail can be slow).
-- **Unknown email → explicit error**: "อีเมลนี้ไม่อยู่ในระบบ กรุณาใช้อีเมล @cmu.ac.th"
+- **Unknown email → explicit error**: "อีเมลนี้ไม่อยู่ในระบบ กรุณาใช้อีเมลที่ลงทะเบียนไว้"
   (hook on OTP request; PocketBase by default hides this — we override on purpose).
 - **Set password**: after logging in by code, a student can set a password
   (custom route `POST /api/me/password`, because PocketBase normally requires the old password).

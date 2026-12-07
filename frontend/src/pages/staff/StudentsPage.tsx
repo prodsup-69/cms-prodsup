@@ -298,10 +298,9 @@ function StudentDialog({
           readOnly: !!student,
         })}
         {field('name', 'Name', { required: true })}
-        {field('email', 'Email (@cmu.ac.th)', {
+        {field('email', 'Email', {
           required: true,
           type: 'email',
-          pattern: '.+@cmu\\.ac\\.th',
         })}
         {field('section', 'Section')}
         <div className="modal-action">

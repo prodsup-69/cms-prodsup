@@ -12,7 +12,8 @@ import (
 
 var owners = []string{"NR", "AC", "SR"}
 
-var cmuEmail = regexp.MustCompile(`^[a-z0-9._%+\-]+@cmu\.ac\.th$`)
+// basic shape check only; any domain is allowed
+var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 
 func registerRosterHooks(app core.App) {
 	// project_members.owner is always copied from the project, and the
@@ -218,8 +219,8 @@ func importRoster(app core.App, rows []rosterRow, apply bool) (*rosterResult, er
 		}
 
 		if row.Email != "" {
-			if !cmuEmail.MatchString(row.Email) {
-				addErr("email must be @cmu.ac.th")
+			if !emailRe.MatchString(row.Email) {
+				addErr("invalid email")
 			} else if prev, ok := seenEmail[row.Email]; ok {
 				addErr("email repeated (line %d)", prev)
 			} else {

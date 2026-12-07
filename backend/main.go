@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/joho/godotenv"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
@@ -16,6 +19,13 @@ import (
 )
 
 func main() {
+	// Dev convenience: load ./.env (see .env.example) if present. Variables
+	// already set in the environment win, so deploy/run.sh and the shell
+	// still take precedence.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Fatalf("loading .env: %v", err)
+	}
+
 	app := pocketbase.New()
 
 	// Schema lives in Go migrations (./migrations); don't auto-generate
