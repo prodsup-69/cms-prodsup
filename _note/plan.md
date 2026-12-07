@@ -1,0 +1,331 @@
+# CMS ProdSup 2026 — Plan
+
+Mini CMS for a course taught by 3 instructors (**NR**, **AC**, **SR**). Students log in with their
+university email to see raw scores (individual + project), submit instructor-evaluation evidence,
+and review their project teammates.
+
+Course code: **255217**.
+
+---
+
+## 1. Stack & deployment
+
+| Part | Choice |
+|---|---|
+| Backend | PocketBase v0.40 as a Go app (`backend/`), custom routes + hooks + background worker in Go |
+| OCR | `tesseract` CLI (Thai + English data), called from Go worker pool. **No FastAPI.** |
+| Frontend | React 19 + Vite + TanStack Query + Tailwind/daisyUI + react-router (`frontend/`) |
+| CSV parsing | papaparse in browser → server validates (dry-run preview, then commit) |
+| Deploy | One Linux binary serving the built frontend from `pb_public`, run under supervisord. Tesseract via pixi (add `linux-64` platform) + `tha.traineddata`. Back up `pb_data/`. |
+
+Language: **Thai UI for students**, **English UI for instructors/admin**.
+
+---
+
+## 2. Roles & permissions
+
+| Role | Can |
+|---|---|
+| Student | See own visible scores (when unlocked), submit evaluation evidence, see own queue number, do peer reviews |
+| Instructor (`instructor_code` = NR/AC/SR) | **See all** scores; **edit only own** (assessments where `owner` = own code); see evaluations, review/override; see peer reviews |
+| Admin (`is_admin`, NR) | Everything: setup, settings, guards, edit any instructor's scores |
+
+Students never write scores and never see peer-review scores they received.
+
+---
+
+## 3. Authentication
+
+- Auth collection `users`, **pre-registered only** (no public sign-up; `createRule` = admin only).
+- **Email + one-time code (PocketBase OTP)**. OTP valid **10 minutes** (Gmail can be slow).
+- **Unknown email → explicit error**: "อีเมลนี้ไม่อยู่ในระบบ กรุณาใช้อีเมล @cmu.ac.th"
+  (hook on OTP request; PocketBase by default hides this — we override on purpose).
+- **Set password**: after logging in by code, a student can set a password
+  (custom route `POST /api/me/password`, because PocketBase normally requires the old password).
+  Later logins: email + password, no email sent. Forgot password = log in by code again, set new.
+- Gmail SMTP (app password). Rate-limit OTP requests per email/IP to protect the ~500/day quota.
+- `users` is not self-editable (prevents students changing `role` etc.); all self-service via custom routes.
+
+---
+
+## 4. Data model
+
+### `users` (auth)
+| Field | Notes |
+|---|---|
+| email | unique, login |
+| name | |
+| role | `student` / `instructor` |
+| is_admin | bool |
+| instructor_code | `NR` / `AC` / `SR` (instructors only) |
+| student_id | unique, students only |
+| section | text |
+| scores_unlocked | bool, **server-computed** (see §7.4) |
+
+### `projects`
+| Field | Notes |
+|---|---|
+| owner | `NR` / `AC` / `SR` |
+| code | e.g. `G01` — **unique per owner** (NR-G01 and AC-G01 can both exist) |
+| name / topic | |
+| section | optional |
+
+### `project_members`
+| Field | Notes |
+|---|---|
+| student | → users |
+| project | → projects |
+| owner | copied from project by hook |
+
+- Unique `(student, owner)` → **at most one project per instructor per student**; a student can be
+  in an NR project and an AC project at the same time, or in none yet.
+- Rotation (NR → AC → SR) = add membership for the next instructor; old memberships stay (old project scores remain visible).
+- "Unassigned" check is **per instructor** ("23 students have no AC project").
+
+### `assessments`
+| Field | Notes |
+|---|---|
+| owner | `NR` / `AC` / `SR` |
+| kind | `individual` / `project` |
+| name | e.g. `Quiz 1`, `Attendance`, `Total`, `ERPNext/NodeRED` |
+| visible_to_student | bool — hidden items (not yet released, or never shown) |
+| order, max, description | display only |
+
+- **No calculation anywhere.** "Total" is just another `individual` assessment entered manually.
+- Individual assessments are per-student only, not tied to projects.
+
+### `assessment_components` (project assessments only)
+| Field | Notes |
+|---|---|
+| assessment | → assessments (kind = project) |
+| name | e.g. `ERPNext`, `NodeRED`, `Penalty`, `Teamwork` |
+| visible_to_student | bool — hidden sub-score also hides its comments |
+| order | |
+
+Project-level adjustments (penalty, teamwork) are just components.
+
+### `individual_scores`
+| Field | Notes |
+|---|---|
+| student | → users |
+| assessment | → assessments (kind = individual) |
+| value | number (nullable) |
+| note | text |
+
+Unique `(student, assessment)`.
+
+### `project_scores`
+| Field | Notes |
+|---|---|
+| project | → projects |
+| component | → assessment_components |
+| value | **text** (number or letter: `8.5`, `B+`) |
+| comments | JSON array of strings (multiple comments) |
+
+Unique `(project, component)`. Hook checks `project.owner == component.assessment.owner`.
+
+### `eval_submissions`
+| Field | Notes |
+|---|---|
+| student | → users (set by hook) |
+| slot | `course` / `NR` / `AC` / `SR` |
+| image | file, image types only, ≤ 5 MB |
+| sha256 | set by hook (duplicate detection) |
+| status | `queued` / `processing` / `approved` / `needs_review` / `rejected` |
+| ocr_score, ocr_text, ocr_details | worker output |
+| decided_by | `ocr` / `timeout` / `mode` / user id of instructor |
+| review_note | reason shown to student on reject |
+| processed_at | |
+
+A student may re-upload a slot unless it is already approved; latest submission per slot counts.
+
+### `peer_rounds`
+| Field | Notes |
+|---|---|
+| owner | `NR` / `AC` / `SR` — round applies to that instructor's projects |
+| title | e.g. "NR project — final peer review" |
+| is_open | bool |
+| levels | JSON: descriptions for 0–4 (TH + EN), editable per round |
+
+Several rounds may be open at once (e.g. NR and AC).
+
+### `peer_reviews`
+| Field | Notes |
+|---|---|
+| round | → peer_rounds |
+| project | → projects (snapshot at review time) |
+| reviewer, reviewee | → users |
+| score | 0–4 |
+| comment | text, optional |
+
+Unique `(round, reviewer, reviewee)`. No self-review. Editable while round is open.
+
+### `settings` (single record)
+| Field | Default |
+|---|---|
+| eval_guard_enabled | false |
+| peer_guard_enabled | false |
+| ocr_mode | `auto` (`auto` / `approve_all` / `manual`) |
+| ocr_workers | 2 (restart to apply) |
+| ocr_threshold | 60 (lenient) |
+| auto_approve_minutes | 30 |
+
+---
+
+## 5. Access to scores
+
+- **Students do not read score collections directly.** One endpoint, `GET /api/me/scores`, builds the
+  student's view server-side: only own scores, only `visible_to_student` items/components, only
+  projects the student belongs to, and **only if `scores_unlocked`**. Otherwise returns the lock checklist.
+  (Simpler and safer than complex collection rules.)
+- Instructors/admin use the collection API with rules:
+  read = any instructor; write = `assessment.owner = @request.auth.instructor_code || @request.auth.is_admin`.
+
+Student page layout: one tab per instructor → individual items, then one section per project the student
+belongs to (components + comments). Student with only an NR project sees nothing for AC projects.
+
+---
+
+## 6. CSV imports (all: upload → server dry-run preview → commit in one transaction)
+
+Preview shows: new / changed / unchanged / errors (unknown student ID, unknown project, bad value).
+UTF-8 with or without BOM (Excel). **Empty cell = no change** (never deletes).
+
+### 6.1 Students & project membership
+```
+student_id,email,name,section,NR_project,AC_project,SR_project
+650610748,kittiisak_b@cmu.ac.th,กิตติศักดิ์ บัณฑิต,001,G26,,
+```
+Missing projects are created (owner + code). Manual UI also available: create student, create
+project, move student between projects, list unassigned per instructor.
+
+### 6.2 Individual scores (wide)
+```
+student_id,Quiz 1,Quiz 2,Attendance,Total
+650610748,8,7.5,10,85
+```
+Uploader picks owner (instructors: fixed to own code). Unknown column → option to create assessment.
+
+### 6.3 Project scores (long)
+```
+project,assessment,component,value,comment
+G26,ERPNext/NodeRED,ERPNext,A,Good master data
+G26,ERPNext/NodeRED,ERPNext,,Missing BOM for juice line
+G26,ERPNext/NodeRED,NodeRED,8.5,Dashboard works
+```
+Repeated `(project, component)` rows add more comments. Owner picked at upload.
+Also editable in a form (grid of projects × components, comment list per cell).
+
+---
+
+## 7. Instructor-evaluation guard
+
+### 7.1 Student flow
+1. Guard enabled → scores locked; page shows checklist: Course / NR / AC / SR / peer review.
+2. Student uploads 4 screenshots (resized in browser to ≤ 1600 px JPEG before upload).
+3. Each slot shows: queued (**queue #12**) / checking / approved / under review / rejected (+ reason, re-upload).
+4. Page refreshes status via polling `GET /api/me/eval-status` (every ~10 s while anything is queued).
+
+### 7.2 Queue worker (fixes last year's crash)
+- Upload only saves the file and creates a `queued` record → returns immediately.
+- **N goroutine workers (default 2)** claim the oldest queued job atomically → `processing`.
+  Concurrency is fixed regardless of traffic; a spike only makes the queue longer.
+- Worker: downscale image (server side too) → `tesseract` with 60 s timeout → fuzzy-match keywords → result.
+- Queue number = count of `queued` jobs created before mine.
+- On startup: `processing` → `queued` (crash recovery).
+- Sizing: 200 students × 4 images × ~3 s ≈ 40 min CPU; 2 workers → ~20 min worst case,
+  capped by auto-approve timeout.
+
+### 7.3 Lenient decision rules
+| Situation | Result |
+|---|---|
+| OCR score ≥ threshold | `approved` |
+| OCR score < threshold | `needs_review` (**never auto-reject**) |
+| Same image (sha256) in two slots | `needs_review` |
+| Queued longer than `auto_approve_minutes` | `approved` (decided_by = timeout) |
+| OCR error / tesseract failure | `approved` (lenient) + logged |
+| `ocr_mode = approve_all` | approved immediately, no OCR |
+| `ocr_mode = manual` | `needs_review` immediately, no OCR |
+
+Only instructors reject (with reason). Instructors can override any status.
+
+Keywords (fuzzy partial match, weighted):
+- course: `255217`, `ประเมินแล้ว`
+- NR: `นิรันดร์`, `พิสุทธอานนท์`, `ประเมินแล้ว`
+- AC: `อนิรุท`, `ไชยจารุวณิช`, `ประเมินแล้ว`
+- SR: `ศักดิ์เกษม`, `ระมิงค์วงศ์`, `ประเมินแล้ว`
+
+Tune with last year's sample images in `_previous_version/prototype/src/images/`.
+
+### 7.4 Unlock computation
+`scores_unlocked = evalOK && peerOK`, where
+- `evalOK` = eval guard off, or latest submission in all 4 slots is `approved`;
+- `peerOK` = peer guard off, or for **every open round** where the student is in a project of that
+  round's owner with ≥ 1 teammate, the student has reviewed **all current teammates**.
+
+Recomputed for one student on submission/review/membership changes; recomputed for everyone
+(200 rows, cheap) when settings or rounds change.
+
+Edge cases: no project / alone in project → nothing required for that round. Student moved to a new
+project → old reviews kept (tied to old project); must review new teammates.
+
+---
+
+## 8. Peer review
+
+- Admin/instructor creates a round for their projects and opens/closes it.
+- Student sees, per open round: teammates list, for each pick 0–4 (descriptions shown) + optional comment;
+  sees own done/not-done only. Can edit until round closes.
+- Students never see scores received or whether others reviewed them.
+- Instructors: per-project matrix (reviewer × reviewee), average received per student,
+  list of students who haven't finished, CSV export (raw rows + per-student average) for TABEE.
+
+Default level descriptions (editable per round):
+
+| Level | TH | EN |
+|---|---|---|
+| 4 | มีส่วนร่วมโดดเด่น เป็นผู้นำ ช่วยเหลือเพื่อนอย่างสม่ำเสมอ | Outstanding: led the work and consistently helped others |
+| 3 | มีส่วนร่วมดี ทำงานที่ได้รับมอบหมายครบและตรงเวลา | Good: completed assigned work fully and on time |
+| 2 | มีส่วนร่วมพอใช้ ทำงานได้แต่ต้องมีการติดตาม | Fair: contributed but needed reminders |
+| 1 | มีส่วนร่วมน้อย งานไม่ครบหรือล่าช้าบ่อยครั้ง | Limited: often incomplete or late |
+| 0 | ไม่มีส่วนร่วม | No contribution |
+
+---
+
+## 9. Pages
+
+**Student (Thai)**
+- Login (email → code, or email + password) · Set password
+- My scores (tabs per instructor; project sections) or lock checklist
+- Evaluation evidence (4 slots, status, queue #)
+- Peer review (per open round)
+
+**Instructor (English)**
+- Scores table: students × assessments (filter by instructor, section); project scores grid by project
+- Upload own scores (CSV individual / CSV project / project score form)
+- Projects & members (read; unassigned per instructor)
+- Evaluations: per-student status, filter `needs_review` / `rejected`, image + OCR text viewer,
+  approve / reject (with reason) / override
+- Peer reviews: matrix, missing list, export
+
+**Admin** — everything above, plus
+- Setup: student CSV, manual create student/project, reassign members, unassigned check
+- Assessments & components (create, order, visibility)
+- Settings: guards, OCR mode, threshold, timeout
+- Instructor accounts
+
+---
+
+## 10. Build phases
+
+1. **Foundation** — Go migrations for all collections, roles, auth (OTP + unknown-email error + set password), Gmail SMTP, frontend routing/layout/login.
+2. **Setup** — student/project CSV import with preview, manual CRUD, membership moves, unassigned check.
+3. **Scores** — assessments/components, individual CSV (wide), project CSV (long) + form, instructor table, `/api/me/scores` + student page, visibility.
+4. **Peer review** — rounds, student form, instructor matrix/export.
+5. **Evaluation guard** — upload + browser resize, queue worker, OCR + keyword scoring (tune on sample images), instructor review, unlock computation, OCR modes.
+6. **Deploy & load test** — pixi linux-64 + Thai data, build frontend into `pb_public`, supervisord, simulate 200 students × 4 uploads.
+
+## 11. Assumptions to confirm during build
+- Setup (students, projects, memberships) is admin-only; instructors read only.
+- Re-uploading after approval is not allowed.
+- Rejected students see the instructor's reason and can re-upload.
