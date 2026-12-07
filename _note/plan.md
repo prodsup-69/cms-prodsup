@@ -351,6 +351,16 @@ Migrations are added per phase (only the collections that phase needs), not all 
    - **4b. OCR** — tesseract + weighted fuzzy keyword scoring tuned on sample images, `auto` mode,
      load test (200 students × 4 uploads).
 
+### Tesseract spike results (2026-12-07, tesseract 5.5.5, `-l tha+eng`, 44 sample images, Windows)
+- Speed: ~0.7 s per image on average (max 2 s), about 4× faster than the 3 s estimate in §7.2.
+- `ประเมินแล้ว` found exactly in 36/44 images. `พิสุทธอานนท์` was read reliably.
+- `นิรันดร์` was **never** read exactly: OCR gives `นิรันตร์` / `นิธันตร์`. Thai first names need fuzzy matching.
+- The screenshots also show the **English name** (`NIRAND PISUTHA-ARNOND`), which OCR reads well.
+  → Add English-name keywords (e.g. `NIRAND`, `PISUTHA`, and the AC/SR equivalents).
+- The samples are for course **255441**, so `255217` cannot be tuned on them. Get new 255217 screenshots.
+- Windows tesseract fails silently on Thai file names. The worker must pass an ASCII temp path
+  (PocketBase storage names are ASCII anyway).
+
 ## 11. Assumptions to confirm during build
 - Setup (students, projects, memberships) is admin-only; instructors read only.
 - Re-uploading after approval is not allowed.

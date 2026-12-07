@@ -13,3 +13,6 @@
 
 # Dependency directories (remove the comment below to include it)
 # vendor/
+# PocketBase runtime data and built frontend
+pb_data/
+pb_public/
