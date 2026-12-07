@@ -14,8 +14,8 @@ peer review. Plan: [`_note/plan.md`](_note/plan.md).
 cd backend
 go run . serve
 go run . superuser upsert you@example.com <password>           # dashboard login
-go run . instructor nr@cmu.ac.th NR --name "..." --admin        # app login (admin)
-go run . instructor ac@cmu.ac.th AC --name "..."
+go run . instructor nr@cmu.ac.th NR --name "..." --admin --password "<password>"  # app login (admin)
+go run . instructor ac@cmu.ac.th AC --name "..." --password "<password>"
 
 # frontend → http://localhost:5173 (proxies /api to :8090)
 cd frontend
@@ -25,7 +25,17 @@ pnpm dev
 
 Without SMTP, PocketBase cannot email login codes. For local testing, set the `SMTP_*`
 variables (see `deploy/env.example`) before `go run . serve`. Or log in as an instructor
-after setting a password, or use the dashboard's impersonate option.
+with the password given to the `instructor` command, or use the dashboard's impersonate option.
+
+Is the backend running? (PowerShell)
+
+```powershell
+Get-NetTCPConnection -State Listen -LocalPort 8090 -ErrorAction SilentlyContinue  # listener + OwningProcess id
+Invoke-RestMethod http://127.0.0.1:8090/api/health                                 # "Health check passed"
+Stop-Process -Id <OwningProcess>                                                   # stop it (or Ctrl+C in its terminal)
+```
+
+`go run` builds into a temp folder, so the process has a random-looking path. Find it by port, not by name.
 
 ## Phase 1 features
 
@@ -47,7 +57,8 @@ after setting a password, or use the dashboard's impersonate option.
 On the server (first time):
 
 1. Copy `dist/*` to e.g. `~/cms-prodsup/`, then `cp env.example .env`, fill it in, and `chmod 600 .env`.
-2. `./cms-prodsup superuser upsert ...` and `./cms-prodsup instructor ... --admin`.
+2. `./cms-prodsup superuser upsert ...` and `./cms-prodsup instructor <email> NR --admin --password -`
+   (type the password and press Enter, so it stays out of the shell history).
 3. Install `supervisord.conf` (edit the paths and user first) and run `supervisorctl update`.
 4. If nginx (or another proxy) sits in front, set **Settings → Application → Trusted proxy** to
    `X-Forwarded-For` in the dashboard. Otherwise every request looks like it comes from 127.0.0.1,

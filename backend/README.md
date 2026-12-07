@@ -6,4 +6,4 @@ PocketBase v0.40 used as a Go framework. See the root README for how to run it.
 - `migrations/`: schema (Go migrations, applied on `serve`)
 - `auth.go`: OTP hooks (unknown-email error, per-user limit), user normalization, `POST /api/me/password`
 - `roster.go`: project/membership hooks, `POST /api/admin/roster/import`
-- `cmd_instructor.go`: `instructor <email> <NR|AC|SR> [--name] [--admin]` CLI
+- `cmd_instructor.go`: `instructor <email> <NR|AC|SR> [--name] [--admin] [--password <pw>|-]` CLI (create/update an instructor; `--password -` reads it from stdin)
