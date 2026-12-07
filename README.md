@@ -27,6 +27,32 @@ Without SMTP, PocketBase cannot email login codes. For local testing, `cp .env.e
 in `backend/` and fill in the `SMTP_*` values (loaded on startup). Or log in as an instructor
 with the password given to the `instructor` command, or use the dashboard's impersonate option.
 
+### See the app as a student (impersonate)
+
+Needs a dashboard (superuser) login. Works locally and on the server.
+
+1. Dashboard (`/_/`) → **Collections → users** → open the student → **⋯** menu → **Impersonate**,
+   pick a duration (e.g. 1 h), copy the token.
+2. Open a **private/incognito window**. The login is kept in the browser's localStorage, so a
+   normal tab would replace your own instructor login.
+3. Open the app there (`http://localhost:5173` locally, or the server URL), press F12 →
+   **Console**, and paste, replacing `PASTE_TOKEN_HERE` with the copied token:
+
+   ```js
+   const t = 'PASTE_TOKEN_HERE';
+   const r = await (await fetch('/api/collections/users/auth-refresh', {
+     method: 'POST', headers: { Authorization: t },
+   })).json();
+   localStorage.setItem('pocketbase_auth', JSON.stringify({ token: r.token, record: r.record }));
+   location.href = '/me';
+   ```
+
+You now see exactly what the student sees (`/me` scores or lock checklist, `/me/peer`). The token
+is not renewed: the session ends when it expires or when you close the private window.
+
+**Everything you do is real.** Saving the peer review form writes reviews as that student (and may
+unlock their scores). Use a test student, or delete those reviews in the dashboard afterwards.
+
 Is the backend running? (PowerShell)
 
 ```powershell
