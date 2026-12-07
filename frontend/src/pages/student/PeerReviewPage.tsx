@@ -32,7 +32,7 @@ export default function PeerReviewPage() {
         <h1 className="text-2xl font-bold">ประเมินเพื่อนร่วมกลุ่ม</h1>
         <p className="text-sm text-base-content/70">
           ให้คะแนนการมีส่วนร่วมของเพื่อนแต่ละคนในกลุ่ม (0–4) ผลการประเมินเป็นความลับ
-          เพื่อนจะไม่เห็นคะแนนที่คุณให้ และแก้ไขได้จนกว่าจะปิดรอบ
+          เพื่อนจะไม่เห็นคะแนนที่คุณให้ <b>ส่งได้ครั้งเดียว แก้ไขภายหลังไม่ได้</b>
         </p>
       </div>
 
@@ -43,7 +43,7 @@ export default function PeerReviewPage() {
       {q.data?.length === 0 && (
         <div className="card bg-base-100 shadow-sm">
           <div className="card-body text-base-content/70">
-            ตอนนี้ไม่มีรอบการประเมินที่เปิดอยู่
+            ตอนนี้ไม่มีการประเมินเพื่อนที่ต้องทำ
           </div>
         </div>
       )}
@@ -58,37 +58,28 @@ type Draft = Record<string, { score: number | null; comment: string }>;
 
 function RoundForm({ round }: { round: MyRound }) {
   const qc = useQueryClient();
-  const initial = (): Draft =>
-    Object.fromEntries(
-      round.teammates.map((t) => [
-        t.id,
-        { score: t.score, comment: t.comment },
-      ]),
-    );
-  const [draft, setDraft] = useState<Draft>(initial);
-  const [saved, setSaved] = useState(false);
+  // only teammates not reviewed yet are editable; given reviews are final
+  const pending = round.teammates.filter((t) => t.score === null);
+  const [draft, setDraft] = useState<Draft>({});
+  const [confirming, setConfirming] = useState(false);
 
-  const missing = round.teammates.filter((t) => draft[t.id]?.score == null);
-  const dirty = round.teammates.some(
-    (t) =>
-      draft[t.id]?.score !== t.score ||
-      (draft[t.id]?.comment ?? '') !== t.comment,
-  );
+  const missing = pending.filter((t) => draft[t.id]?.score == null);
 
   const save = useMutation({
     mutationFn: () =>
       pb.send(`/api/me/peer/${round.id}`, {
-        method: 'PUT',
+        method: 'POST',
         body: {
-          reviews: round.teammates.map((t) => ({
+          reviews: pending.map((t) => ({
             reviewee: t.id,
             score: draft[t.id]?.score,
             comment: draft[t.id]?.comment ?? '',
           })),
         },
       }),
-    onSuccess: async () => {
-      setSaved(true);
+    onSettled: async () => {
+      setConfirming(false);
+      setDraft({});
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['me', 'peer'] }),
         qc.invalidateQueries({ queryKey: ['me', 'scores'] }),
@@ -97,9 +88,14 @@ function RoundForm({ round }: { round: MyRound }) {
   });
 
   const set = (id: string, v: Partial<Draft[string]>) => {
-    setSaved(false);
-    setDraft((d) => ({ ...d, [id]: { ...d[id], ...v } }));
+    setConfirming(false);
+    setDraft((d) => ({
+      ...d,
+      [id]: { ...(d[id] ?? { score: null, comment: '' }), ...v },
+    }));
   };
+  const levelText = (score: number | null | undefined) =>
+    round.levels.find((l) => l.score === score)?.th;
 
   return (
     <div className="card bg-base-100 shadow-sm">
@@ -127,58 +123,82 @@ function RoundForm({ round }: { round: MyRound }) {
           </p>
         ) : (
           <>
-            <details className="collapse-arrow collapse border border-base-300 bg-base-200/40">
-              <summary className="collapse-title text-sm font-medium">
-                ความหมายของคะแนน
-              </summary>
-              <div className="collapse-content">
-                <ul className="flex flex-col gap-1 text-sm">
-                  {round.levels.map((l) => (
-                    <li key={l.score}>
-                      <span className="font-semibold">{l.score}</span> – {l.th}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </details>
+            {pending.length > 0 && (
+              <details className="collapse-arrow collapse border border-base-300 bg-base-200/40">
+                <summary className="collapse-title text-sm font-medium">
+                  ความหมายของคะแนน
+                </summary>
+                <div className="collapse-content">
+                  <ul className="flex flex-col gap-1 text-sm">
+                    {round.levels.map((l) => (
+                      <li key={l.score}>
+                        <span className="font-semibold">{l.score}</span> –{' '}
+                        {l.th}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </details>
+            )}
 
             <ul className="flex flex-col divide-y divide-base-200">
               {round.teammates.map((t) => {
+                const done = t.score !== null;
                 const d = draft[t.id];
-                const level = round.levels.find((l) => l.score === d?.score);
                 return (
                   <li key={t.id} className="flex flex-col gap-2 py-3">
-                    <div>
-                      <span className="font-medium">{t.name}</span>{' '}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">{t.name}</span>
                       <span className="font-mono text-sm text-base-content/60">
                         {t.student_id}
                       </span>
+                      {done && (
+                        <span className="badge badge-sm badge-success ml-auto">
+                          ส่งแล้ว
+                        </span>
+                      )}
                     </div>
-                    <div className="join">
-                      {[0, 1, 2, 3, 4].map((s) => (
-                        <button
-                          key={s}
-                          type="button"
-                          className={`btn join-item btn-sm w-12 ${d?.score === s ? 'btn-primary' : ''}`}
-                          onClick={() => set(t.id, { score: s })}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                    {level && (
+                    {done ? (
                       <div className="text-sm text-base-content/70">
-                        {level.th}
+                        <span className="font-semibold">{t.score}</span> –{' '}
+                        {levelText(t.score)}
+                        {t.comment && (
+                          <div className="mt-1 whitespace-pre-line">
+                            “{t.comment}”
+                          </div>
+                        )}
                       </div>
+                    ) : (
+                      <>
+                        <div className="join">
+                          {[0, 1, 2, 3, 4].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              className={`btn join-item btn-sm w-12 ${d?.score === s ? 'btn-primary' : ''}`}
+                              onClick={() => set(t.id, { score: s })}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                        {levelText(d?.score) && (
+                          <div className="text-sm text-base-content/70">
+                            {levelText(d?.score)}
+                          </div>
+                        )}
+                        <textarea
+                          className="textarea textarea-sm w-full"
+                          rows={2}
+                          maxLength={2000}
+                          placeholder="ความคิดเห็น (ไม่บังคับ)"
+                          value={d?.comment ?? ''}
+                          onChange={(e) =>
+                            set(t.id, { comment: e.target.value })
+                          }
+                        />
+                      </>
                     )}
-                    <textarea
-                      className="textarea textarea-sm w-full"
-                      rows={2}
-                      maxLength={2000}
-                      placeholder="ความคิดเห็น (ไม่บังคับ)"
-                      value={d?.comment ?? ''}
-                      onChange={(e) => set(t.id, { comment: e.target.value })}
-                    />
                   </li>
                 );
               })}
@@ -189,26 +209,49 @@ function RoundForm({ round }: { round: MyRound }) {
                 {errMsg(save.error)}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                className="btn btn-primary"
-                disabled={missing.length > 0 || !dirty || save.isPending}
-                onClick={() => save.mutate()}
-              >
-                {save.isPending && (
-                  <span className="loading loading-spinner loading-sm" />
-                )}
-                บันทึก
-              </button>
-              {missing.length > 0 && (
-                <span className="text-sm text-base-content/70">
-                  ให้คะแนนให้ครบทุกคนก่อน (เหลือ {missing.length} คน)
-                </span>
-              )}
-              {saved && !dirty && (
-                <span className="text-sm text-success">บันทึกแล้ว</span>
-              )}
-            </div>
+            {pending.length > 0 &&
+              (confirming ? (
+                <div role="alert" className="alert alert-warning alert-soft">
+                  <span>ยืนยันการส่ง? เมื่อส่งแล้วจะแก้ไขคะแนนและความคิดเห็นไม่ได้</span>
+                  <div className="flex gap-2">
+                    <button
+                      className="btn btn-sm"
+                      disabled={save.isPending}
+                      onClick={() => setConfirming(false)}
+                    >
+                      กลับไปแก้ไข
+                    </button>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={save.isPending}
+                      onClick={() => save.mutate()}
+                    >
+                      {save.isPending && (
+                        <span className="loading loading-spinner loading-sm" />
+                      )}
+                      ยืนยันส่ง
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    className="btn btn-primary"
+                    disabled={missing.length > 0}
+                    onClick={() => {
+                      save.reset();
+                      setConfirming(true);
+                    }}
+                  >
+                    ส่งการประเมิน
+                  </button>
+                  {missing.length > 0 && (
+                    <span className="text-sm text-base-content/70">
+                      ให้คะแนนให้ครบทุกคนก่อน (เหลือ {missing.length} คน)
+                    </span>
+                  )}
+                </div>
+              ))}
           </>
         )}
       </div>

@@ -67,10 +67,13 @@ export default function PeerPage() {
         />
       </div>
       <p className="text-sm text-base-content/70">
-        A round covers one instructor's projects. While a round is open,
-        students review every current teammate (0–4 + optional comment) and can
-        edit until it closes. With the peer guard on, a student's scores stay
-        locked until they have reviewed all teammates in every open round.
+        A round covers one instructor's projects. While a round is <b>active</b>
+        , students review every current teammate (0–4 + optional comment) in one
+        submission, and reviews are <b>final</b>. If a teammate joins later,
+        only the newcomer needs reviewing. With the peer guard on, a student's
+        scores stay locked until they have reviewed all teammates in every
+        active round. Leave a round active to keep that incentive; use{' '}
+        <b>Reset</b> in the matrix to let a student submit again.
       </p>
 
       <ErrorAlert error={error} onClose={() => setError('')} />
@@ -111,7 +114,7 @@ export default function PeerPage() {
                       <span
                         className={`badge badge-sm ${r.is_open ? 'badge-success' : 'badge-ghost'}`}
                       >
-                        {r.is_open ? 'open' : 'closed'}
+                        {r.is_open ? 'active' : 'inactive'}
                       </span>
                     </td>
                     <td className="text-right whitespace-nowrap">
@@ -120,14 +123,21 @@ export default function PeerPage() {
                           <button
                             className="btn btn-xs"
                             disabled={update.isPending}
-                            onClick={() =>
+                            onClick={() => {
+                              if (
+                                r.is_open &&
+                                !confirm(
+                                  `Deactivate "${r.title}"? Students no longer see it, and it stops counting for the peer guard (students who have not reviewed get their scores back).`,
+                                )
+                              )
+                                return;
                               update.mutate({
                                 id: r.id,
                                 data: { is_open: !r.is_open },
-                              })
-                            }
+                              });
+                            }}
                           >
-                            {r.is_open ? 'Close' : 'Open'}
+                            {r.is_open ? 'Deactivate' : 'Activate'}
                           </button>{' '}
                           <button
                             className="btn btn-ghost btn-xs text-error"
@@ -196,7 +206,7 @@ function NewRoundForm({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <button className="btn btn-sm">Add (closed)</button>
+      <button className="btn btn-sm">Add (inactive)</button>
       {error && <span className="text-sm text-error">{error}</span>}
     </form>
   );
@@ -223,6 +233,24 @@ function RoundDetail({
   const r = useRoster();
   const reviews = usePeerReviews(round.id);
   const [showLevels, setShowLevels] = useState(false);
+  const invalidate = useInvalidatePeer();
+  const [resetError, setResetError] = useState('');
+  const resetMut = useMutation({
+    mutationFn: (s: User) =>
+      pb.send(`/api/peer/rounds/${round.id}/reviews/${s.id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => invalidate(),
+    onError: (e) => setResetError(errMsg(e)),
+  });
+  const reset = (s: User) => {
+    if (
+      confirm(
+        `Reset ${s.student_id} ${s.name}? All reviews this student gave in "${round.title}" are deleted and they must submit again.`,
+      )
+    )
+      resetMut.mutate(s);
+  };
 
   const owner = round.owner;
   const data = useMemo(() => {
@@ -354,6 +382,7 @@ function RoundDetail({
       </div>
 
       {showLevels && <LevelsEditor round={round} editable={editable} />}
+      <ErrorAlert error={resetError} onClose={() => setResetError('')} />
 
       <div className="stats bg-base-100 shadow-sm">
         <div className="stat">
@@ -419,6 +448,7 @@ function RoundDetail({
               members={members}
               review={data.review}
               rows={data.rows}
+              onReset={editable ? reset : undefined}
             />
           ))}
       </div>
@@ -434,12 +464,14 @@ function ProjectMatrix({
   members,
   review,
   rows,
+  onReset,
 }: {
   code: string;
   name: string;
   members: User[];
   review: Map<string, PeerReview>;
   rows: StudentRow[];
+  onReset?: (s: User) => void;
 }) {
   const rowOf = new Map(rows.map((x) => [x.student.id, x]));
   const comments = members.flatMap((reviewer) =>
@@ -476,6 +508,7 @@ function ProjectMatrix({
                     </th>
                   ))}
                   <th className="text-right">done</th>
+                  {onReset && <th />}
                 </tr>
               </thead>
               <tbody>
@@ -517,6 +550,19 @@ function ProjectMatrix({
                       >
                         {row?.done}/{row?.required}
                       </td>
+                      {onReset && (
+                        <td className="text-right">
+                          {!!row?.given && (
+                            <button
+                              className="btn btn-ghost btn-xs text-error"
+                              title="Delete this student's reviews in the round so they can submit again"
+                              onClick={() => onReset(reviewer)}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -531,6 +577,7 @@ function ProjectMatrix({
                     );
                   })}
                   <td />
+                  {onReset && <td />}
                 </tr>
               </tbody>
             </table>

@@ -101,20 +101,28 @@ Stop-Process -Id <OwningProcess>                                                
 
 ## Phase 3 features (peer review)
 
-- **Rounds** (`/staff/peer`): per instructor (`peer_rounds.owner`), created closed, then opened /
-  closed. Several rounds can be open at once. Level descriptions (0–4, TH + EN) are editable per
-  round; empty text falls back to the default. Instructors manage their own rounds, admins any.
-- **Students** (`/me/peer`): `GET /api/me/peer` lists open rounds where the student has a project of
-  that instructor, with current teammates and the student's own reviews. `PUT /api/me/peer/{round}`
-  saves (upserts) 0–4 + optional comment per teammate while the round is open. Students never see
-  reviews they received; they cannot read `peer_reviews` (only instructors can, nobody writes it
-  through the collection API).
+- **Rounds** (`/staff/peer`): per instructor (`peer_rounds.owner`), created **inactive**, then
+  **activated** (`is_open`). Several rounds can be active at once. Leave a round active: there is
+  no "closed" state, because reviews cannot be edited anyway, and an active round keeps the peer
+  guard in force for students who have not reviewed. Deactivating (asks first) hides the round and
+  releases the guard for it. Level descriptions (0–4, TH + EN) are editable per round; empty text
+  falls back to the default. Instructors manage their own rounds, admins any.
+- **Students** (`/me/peer`): `GET /api/me/peer` lists active rounds where the student has a project
+  of that instructor, with current teammates and the student's own reviews.
+  `POST /api/me/peer/{round}` submits 0–4 + optional comment for **every teammate not reviewed yet,
+  in one go** (confirm step). **Reviews are final:** no edits. If a teammate joins later, only the
+  newcomer is open for review. Students never see reviews they received; they cannot read
+  `peer_reviews` (only instructors can, nobody writes it through the collection API).
 - **Instructor view:** per-round stats, "not finished" list, per-project matrix (reviewer ×
-  reviewee, `*` = has comment, average received), and CSV export: raw reviews and per-student
-  averages.
-- **Unlock:** with `peer_guard_enabled`, `peerOK` = for every open round, the student has reviewed
+  reviewee, `*` = has comment, average received), **Reset** per student (owner instructor or admin:
+  `DELETE /api/peer/rounds/{round}/reviews/{student}` deletes all that student's reviews in the
+  round so they submit again), and CSV export: raw reviews and per-student averages.
+- **Unlock:** with `peer_guard_enabled`, `peerOK` = for every active round, the student has reviewed
   all current teammates (no project / alone = nothing required). Recomputed when a review is
   saved, when membership changes (the whole team), and for everyone when a round changes.
+- **Settings** (`/staff/settings`, admin only): turn the peer guard and the evaluation guard on/off
+  (asks before turning one on) and see how many students are locked right now. Leave the
+  evaluation guard off until phase 4: with nothing to submit, it locks every student.
 
 ## Deploy
 

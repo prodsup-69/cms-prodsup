@@ -144,10 +144,11 @@ A student may re-upload a slot unless it is already approved; latest submission 
 |---|---|
 | owner | `NR` / `AC` / `SR` — round applies to that instructor's projects |
 | title | e.g. "NR project — final peer review" |
-| is_open | bool |
+| is_open | bool: round is **active** (visible to students, counts for the peer guard) |
 | levels | JSON: descriptions for 0–4 (TH + EN), editable per round |
 
-Several rounds may be open at once (e.g. NR and AC).
+Several rounds may be active at once (e.g. NR and AC). There is no "closed" state: rounds stay
+active (see §8).
 
 ### `peer_reviews`
 | Field | Notes |
@@ -158,7 +159,8 @@ Several rounds may be open at once (e.g. NR and AC).
 | score | 0–4 |
 | comment | text, optional |
 
-Unique `(round, reviewer, reviewee)`. No self-review. Editable while round is open.
+Unique `(round, reviewer, reviewee)`. No self-review. **Final once submitted** (no edits); an
+instructor can reset a student's reviews in a round.
 
 ### `settings` (single record)
 | Field | Default |
@@ -276,12 +278,18 @@ project → old reviews kept (tied to old project); must review new teammates.
 
 ## 8. Peer review
 
-- Admin/instructor creates a round for their projects and opens/closes it.
-- Student sees, per open round: teammates list, for each pick 0–4 (descriptions shown) + optional comment;
-  sees own done/not-done only. Can edit until round closes.
+- Goal: **every** student reviews their peers. So reviews are final and rounds are not closed:
+  closing would release the guard and remove the incentive (decided 2026-12-07).
+- Admin/instructor creates a round for their projects (inactive), activates it and leaves it
+  active. Deactivating (with confirmation) hides it and releases the guard for it.
+- Student sees, per active round: teammates list, for each pick 0–4 (descriptions shown) + optional
+  comment; submits **all teammates not yet reviewed at once**, after a confirm step. Given reviews
+  are shown read-only. If a teammate joins later, only the newcomer is open for review.
+- Instructor **Reset** deletes one student's reviews in a round so they submit again (mis-taps,
+  merged teams).
 - Students never see scores received or whether others reviewed them.
 - Instructors: per-project matrix (reviewer × reviewee), average received per student,
-  list of students who haven't finished, CSV export (raw rows + per-student average) for TABEE.
+  list of students who haven't finished, Reset, CSV export (raw rows + per-student average) for TABEE.
 
 Default level descriptions (editable per round):
 
@@ -301,7 +309,7 @@ Default level descriptions (editable per round):
 - Login (email → code, or email + password) · Set password
 - My scores (tabs per instructor; project sections) or lock checklist
 - Evaluation evidence (4 slots, status, queue #)
-- Peer review (per open round)
+- Peer review (per active round)
 
 **Instructor (English)**
 - Scores table: students × assessments (filter by instructor, section); project scores grid by project
@@ -309,7 +317,7 @@ Default level descriptions (editable per round):
 - Projects & members (read; unassigned per instructor)
 - Evaluations: per-student status, filter `needs_review` / `rejected`, image + OCR text viewer,
   approve / reject (with reason) / override
-- Peer reviews: matrix, missing list, export
+- Peer reviews: rounds (activate/deactivate, levels), matrix, missing list, reset, export
 
 **Admin** — everything above, plus
 - Setup: student CSV, manual create student/project, reassign members, unassigned check
@@ -327,9 +335,16 @@ so the MVP must work for NR, AC and SR from day one.
 
 Migrations are added per phase (only the collections that phase needs), not all up front.
 
-**Progress (2026-12-07):** phase 1 ✅ done and deployed · phase 2 ✅ done and committed, not yet
-deployed · phase 3 ✅ built, backend tested against a copy of the dev DB, UI type-checked but not
-yet clicked through; not committed or deployed · phase 4 not started.
+**Progress (2026-12-07):** **MVP (phases 1–3) is done** and about to go into production for
+grading and announcing project scores. Phase 1 ✅ deployed · phase 2 ✅ committed, not yet
+deployed · phase 3 ✅ built (incl. submit-once peer review, admin Settings page, collapsible
+comments on `/me`, assessment-visibility fix); backend tested against a copy of the dev DB, UI
+type-checked but not yet clicked through; latest changes not yet committed · phase 2 + 3 go to
+the server together (see "Go-live checklist") · phase 4 not started.
+
+Phase 4 does not change the existing schema: the `settings` fields for the eval guard and OCR
+exist since phase 1; phase 4 adds the `eval_submissions` collection and `evalOK` in
+`computeUnlockWith` (`backend/unlock.go`). Data entered from now on carries over.
 
 1. **Foundation (DB, auth, roster, deploy)** ✅
    - Migrations: `users`, `projects`, `project_members`, `settings`.
@@ -346,10 +361,10 @@ yet clicked through; not committed or deployed · phase 4 not started.
    - Individual CSV (wide), project CSV (wide, per assessment) + form, instructor table, visibility.
    - `/api/me/scores` + student page.
    - `scores_unlocked` computation introduced here, checking guard flags only (both off by default → always unlocked).
-3. **Peer review** — *end of MVP*
+3. **Peer review** ✅ — *end of MVP*
    - Migrations: `peer_rounds`, `peer_reviews`.
-   - Rounds (per owner, open/close, editable levels), student form, instructor matrix,
-     missing list, CSV export.
+   - Rounds (per owner, activate/deactivate, editable levels), submit-once student form,
+     instructor matrix, missing list, reset, CSV export. Admin Settings page for the guards.
    - `peerOK` added to the unlock computation (peer guard works without OCR, so it can be on in the MVP).
 4. **Evaluation guard** (second priority)
    - **4a. Upload & manual review** — `eval_submissions` migration, 4 slots + browser resize, queue
@@ -357,6 +372,34 @@ yet clicked through; not committed or deployed · phase 4 not started.
      Usable on its own with `ocr_mode = manual` or `approve_all`.
    - **4b. OCR** — tesseract + weighted fuzzy keyword scoring tuned on sample images, `auto` mode,
      load test (200 students × 4 uploads).
+
+### Go-live checklist (MVP, 2026-12-07)
+Before deploying:
+1. Commit everything, then `./deploy/build.sh` (the server must run what is in git).
+2. Click through locally (impersonate a student, README "See the app as a student"):
+   assessment visibility toggle, `/me` comments, `/me/peer` submit → read-only,
+   `/staff/peer` activate + reset, `/staff/settings`.
+3. On the server: back up `pb_data/` and keep the previous binary (phase 2 + 3 migrations run
+   together on start; rollback = restore both). Never copy the dev `pb_data` (test data).
+4. Deploy (README §3), then in the dashboard turn on **scheduled backups** (Settings → Backups).
+5. Create AC and SR instructor accounts on the server (`instructor` command).
+6. Dashboard `/_/` is public through NPM: strong superuser password + superuser MFA, or allow `/_/`
+   only from our IP in NPM.
+
+Things to keep in mind in production:
+- **Visible = shown immediately**, including half-entered scores. Keep assessments hidden while
+  grading, switch them on to announce (CSV-created assessments start hidden).
+- Students see the individual-score **note**, the assessment **description**, and project
+  **comments** (whole team). No private remarks there. A hidden component hides its comments.
+- The peer guard locks **all** a student's scores (NR, AC and SR), not one instructor's tab.
+  Agree with AC/SR and announce before turning it on.
+- When phase 4's eval guard is turned on, students who can see scores now get locked again until
+  their screenshots are approved: announce in advance.
+- Gmail ≈ 500 mails/day: ask students to set a password on first login (banner on `/me`).
+- Rate limits are per IP; a whole class on one campus NAT may hit `/api/` 300 req / 10 s. If
+  students get "too many requests", raise it in the dashboard (Settings → Rate limits), no redeploy.
+- Imports never delete; clearing a cell in the scores table deletes that score; remove comments in
+  the project grid form.
 
 ### Phase 2 notes (built 2026-12-07)
 - **Backend:** migration `1765300000_phase2_scores.go` (four collections + `users.scores_unlocked`);
@@ -395,11 +438,12 @@ yet clicked through; not committed or deployed · phase 4 not started.
   numbers in the preview are the sheet's rows. Removing a comment from the sheet does not delete
   it (imports never delete): use the project grid form.
 - **Student page** (`/me`): tabs per instructor, individual items, one section per own project,
-  or the lock checklist.
+  or the lock checklist. Project comments start collapsed (decided 2026-12-07, not hover: students
+  use phones): a component with comments shows `💬 n` and opens on tap; each project has a
+  "แสดงความคิดเห็นทั้งหมด" toggle.
 - Student lists are sorted by student ID client-side (numeric-aware). Font: Noto Sans Thai via
   Tailwind `--font-sans`.
-- **Not built yet:** admin Settings page (guards, OCR settings). Until phases 3/4 exist, turning a
-  guard on locks every student; change guards in the dashboard (`/_/`) if needed.
+- **Admin Settings page:** built in phase 3 (see phase 3 notes); OCR settings come with phase 4.
 - **Verified (2026-12-07):** wide project CSV round trip with a real sheet (`IT Project`, components
   P1–P4, one graded group, other groups empty): preview showed only the filled cells as new and
   offered to create the assessment + components; commit worked.
@@ -411,32 +455,47 @@ yet clicked through; not committed or deployed · phase 4 not started.
 
 ### Phase 3 notes (built 2026-12-07)
 - **Backend:** migration `1765400000_phase3_peer.go` (`peer_rounds`, `peer_reviews`); `peer.go`
-  (hooks, `GET /api/me/peer`, `PUT /api/me/peer/{round}`, `peerIndex` used by the unlock check);
+  (hooks, `GET /api/me/peer`, `POST /api/me/peer/{round}`, instructor reset
+  `DELETE /api/peer/rounds/{round}/reviews/{student}`, `peerIndex` used by the unlock check);
   `unlock.go` now checks `peerOK` and has `recomputeUnlocked(app, ids)`.
 - **Rules:** rounds: read any instructor, write owner instructor or admin. Reviews: read any
   instructor; no collection writes (superuser only); students write via the custom route, which
-  checks round open + reviewee is a current teammate + score integer 0–4.
+  checks round active + reviewee is a current teammate not reviewed yet + score integer 0–4.
 - **Decisions made during the build:**
-  - Rounds are created **closed**; the instructor opens them. Deleting a round deletes its reviews
-    (confirm dialog). A round's owner cannot change once it has reviews.
+  - **Submit once, no closed state (decided 2026-12-07).** Goal: every student reviews their
+    peers. Closing a round would release the guard and remove the incentive, so reviews are
+    **final** instead, and a round is only **active** or **inactive** (`is_open`, shown as
+    Activate/Deactivate). Leave rounds active; late students still must review to see scores.
+    Rounds are created inactive (so a round being prepared locks nobody). Deactivating asks first
+    (it releases the guard for that round). Deleting a round deletes its reviews (confirm dialog).
+    A round's owner cannot change once it has reviews.
+  - Students submit **all** teammates not yet reviewed **in one go**, after a confirm step; the
+    API refuses partial sets and any teammate already reviewed. Given reviews show read-only.
+  - **Team changes:** only the empty slot opens. A newcomer to team Y reviews all of Y; Y's
+    existing members review only the newcomer (earlier reviews stay final); the team the student
+    left owes nothing more. Earlier reviews stay in the data with their old project.
+  - **Reset** (owner instructor or admin) deletes all reviews one student gave in a round so they
+    submit again: for mis-taps or big team changes (e.g. merged teams). No late marking.
   - `levels` is stored as `[{score, th, en}]`; the hook always fills in all five levels, empty text
     falls back to the default.
   - "Reviewed" = a review exists for (round, reviewer, reviewee), whatever its project snapshot.
-    If two students move to a new project together, the old review still counts; re-saving updates
-    the snapshot to the current project.
-  - Partial saves are accepted by the API; the student form requires a score for every teammate
-    before **บันทึก** is enabled and always sends all of them.
+    If two students move to a new project together, the old review still counts.
   - Recompute triggers: review saved/deleted → reviewer; membership created/moved/deleted → every
     member of the old and new project; round created/updated/deleted → all students.
   - Instructor page builds the matrix and CSVs client-side from `peer_reviews` + roster. Matrix rows
     and columns are **current** members; "average received" uses every review received in the round.
     Exports: `<owner>_peer_reviews.csv` (raw rows) and `<owner>_peer_averages.csv`
     (`student_id,name,section,project,reviews_received,average_received,teammates,reviewed_teammates`).
-- **Verified (API, copy of dev DB):** guard on + round open locks the team; self-review, score 5,
+- **Verified (API, copy of dev DB):** guard on + active round locks the team; self-review, score 5,
   score 2.5, non-teammate rejected (400); students cannot write `peer_reviews` (403) and get an empty
-  list when reading it; partial save keeps the lock, full save unlocks; closing the round unlocks
-  the rest; saving to a closed round → 400; a new member joining re-locks the team, leaving unlocks.
-- **Not built yet:** admin Settings page (guard toggles) — still via the dashboard (`/_/`).
+  list when reading it; a new member joining re-locks the team, leaving unlocks. After the
+  submit-once change: partial set → 400, full set unlocks, editing a given review → 400, a
+  newcomer joining → re-locked and only the newcomer accepted, student calling reset → 403,
+  instructor reset deletes the reviews and re-locks, submitting to an inactive round → 404.
+- **Settings page** (`/staff/settings`, admin only, added 2026-12-07): toggles for the peer and
+  evaluation guards (confirm before turning on), "students locked now" count, list of active rounds.
+  The eval guard toggle warns that phase 4 is not built (turning it on locks everyone). OCR
+  settings come with phase 4.
 - **Deploy checklist for phase 3:** same as phase 2 (build, copy binary + `pb_public`); the new
   migration runs on start; no new env settings.
 

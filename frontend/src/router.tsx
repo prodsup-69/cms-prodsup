@@ -9,6 +9,7 @@ import PeerPage from './pages/staff/PeerPage';
 import ProjectsPage from './pages/staff/ProjectsPage';
 import ScoreUploadPage from './pages/staff/ScoreUploadPage';
 import ScoresPage from './pages/staff/ScoresPage';
+import SettingsPage from './pages/staff/SettingsPage';
 import StaffHome from './pages/staff/StaffHome';
 import StaffLayout from './pages/staff/StaffLayout';
 import StudentsPage from './pages/staff/StudentsPage';
@@ -59,6 +60,14 @@ export const router = createBrowserRouter([
         element: (
           <Require admin>
             <ImportPage />
+          </Require>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <Require admin>
+            <SettingsPage />
           </Require>
         ),
       },

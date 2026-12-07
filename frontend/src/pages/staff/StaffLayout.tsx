@@ -12,7 +12,12 @@ export default function StaffLayout() {
     { to: '/staff/assessments', label: 'Assessments' },
     { to: '/staff/upload', label: 'Upload scores' },
     { to: '/staff/peer', label: 'Peer review' },
-    ...(user?.is_admin ? [{ to: '/staff/import', label: 'Import' }] : []),
+    ...(user?.is_admin
+      ? [
+          { to: '/staff/import', label: 'Import' },
+          { to: '/staff/settings', label: 'Settings' },
+        ]
+      : []),
   ];
   return (
     <div className="min-h-screen bg-base-200 font-sans">

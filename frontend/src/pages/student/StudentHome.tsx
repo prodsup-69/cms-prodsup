@@ -194,60 +194,123 @@ function ScoreTabs({ owners }: { owners: MyScores['owners'] }) {
       )}
 
       {o.projects.map((p) => (
-        <div key={p.code} className="card bg-base-100 shadow-sm">
-          <div className="card-body gap-3 p-4">
-            <h2 className="font-semibold">
-              โปรเจกต์กลุ่ม {p.code}
-              {p.name && (
-                <span className="font-normal text-base-content/70">
-                  {' '}
-                  · {p.name}
-                </span>
-              )}
-            </h2>
-            {p.assessments.length === 0 && (
-              <p className="text-sm text-base-content/60">
-                ยังไม่มีคะแนนโปรเจกต์ที่ประกาศ
-              </p>
-            )}
-            {p.assessments.map((a) => (
-              <div key={a.name} className="flex flex-col gap-1">
-                <div className="font-medium">
-                  {a.name}
-                  {a.max ? (
-                    <span className="font-normal text-base-content/60">
-                      {' '}
-                      (เต็ม {fmtNum(a.max)})
-                    </span>
-                  ) : null}
-                </div>
-                {a.description && (
-                  <div className="text-xs whitespace-pre-line text-base-content/60">
-                    {a.description}
-                  </div>
-                )}
-                <ul className="flex flex-col divide-y divide-base-200">
-                  {a.components.map((c) => (
-                    <li key={c.name} className="py-2">
-                      <div className="flex justify-between gap-2">
-                        <span>{c.name}</span>
-                        <span className="font-semibold">{c.value || '–'}</span>
-                      </div>
-                      {c.comments.length > 0 && (
-                        <ul className="mt-1 list-disc pl-5 text-sm text-base-content/70">
-                          {c.comments.map((cm, i) => (
-                            <li key={i}>{cm}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
+        <ProjectCard key={`${o.owner}-${p.code}`} project={p} />
       ))}
+    </div>
+  );
+}
+
+type MyProject = MyScores['owners'][number]['projects'][number];
+
+/** Comments start collapsed: tap a row to open its comments, or show all. */
+function ProjectCard({ project: p }: { project: MyProject }) {
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const keys = p.assessments.flatMap((a) =>
+    a.components
+      .filter((c) => c.comments.length > 0)
+      .map((c) => `${a.name}|${c.name}`),
+  );
+  const allOpen = keys.length > 0 && keys.every((k) => open.has(k));
+  const toggle = (k: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
+
+  return (
+    <div className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-3 p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="mr-auto font-semibold">
+            โปรเจกต์กลุ่ม {p.code}
+            {p.name && (
+              <span className="font-normal text-base-content/70">
+                {' '}
+                · {p.name}
+              </span>
+            )}
+          </h2>
+          {keys.length > 0 && (
+            <button
+              className="btn btn-ghost btn-xs"
+              onClick={() => setOpen(allOpen ? new Set() : new Set(keys))}
+            >
+              {allOpen ? 'ซ่อนความคิดเห็นทั้งหมด' : 'แสดงความคิดเห็นทั้งหมด'}
+            </button>
+          )}
+        </div>
+        {p.assessments.length === 0 && (
+          <p className="text-sm text-base-content/60">
+            ยังไม่มีคะแนนโปรเจกต์ที่ประกาศ
+          </p>
+        )}
+        {p.assessments.map((a) => (
+          <div key={a.name} className="flex flex-col gap-1">
+            <div className="font-medium">
+              {a.name}
+              {a.max ? (
+                <span className="font-normal text-base-content/60">
+                  {' '}
+                  (เต็ม {fmtNum(a.max)})
+                </span>
+              ) : null}
+            </div>
+            {a.description && (
+              <div className="text-xs whitespace-pre-line text-base-content/60">
+                {a.description}
+              </div>
+            )}
+            <ul className="flex flex-col divide-y divide-base-200">
+              {a.components.map((c) => {
+                const k = `${a.name}|${c.name}`;
+                const has = c.comments.length > 0;
+                const isOpen = open.has(k);
+                const row = (
+                  <>
+                    <span>{c.name}</span>
+                    <span className="ml-auto flex items-center gap-2">
+                      {has && (
+                        <span
+                          className={`badge badge-sm ${isOpen ? 'badge-info' : 'badge-ghost'}`}
+                          title="ความคิดเห็น"
+                        >
+                          💬 {c.comments.length}
+                        </span>
+                      )}
+                      <span className="font-semibold">{c.value || '–'}</span>
+                    </span>
+                  </>
+                );
+                return (
+                  <li key={c.name} className="py-1">
+                    {has ? (
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 rounded py-1 text-left hover:bg-base-200"
+                        aria-expanded={isOpen}
+                        onClick={() => toggle(k)}
+                      >
+                        {row}
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2 py-1">{row}</div>
+                    )}
+                    {has && isOpen && (
+                      <ul className="mt-1 mb-1 list-disc pl-5 text-sm whitespace-pre-line text-base-content/70">
+                        {c.comments.map((cm, i) => (
+                          <li key={i}>{cm}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

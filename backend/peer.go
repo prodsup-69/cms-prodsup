@@ -276,8 +276,13 @@ func registerPeerHooks(app core.App) {
 // ---------------------------------------------------------------------------
 // Student routes
 //
-//	GET /api/me/peer           open rounds with the student's teammates and own reviews
-//	PUT /api/me/peer/{round}   {reviews: [{reviewee, score, comment}]}, upsert
+//	GET  /api/me/peer           active rounds with the student's teammates and own reviews
+//	POST /api/me/peer/{round}   {reviews: [{reviewee, score, comment}]}: every teammate not
+//	                            reviewed yet, at once; reviews are final (no edits)
+//
+// Instructor route
+//
+//	DELETE /api/peer/rounds/{round}/reviews/{student}   reset one student's reviews
 // ---------------------------------------------------------------------------
 
 type mePeerMate struct {
@@ -358,7 +363,7 @@ func registerPeerRoutes(se *core.ServeEvent) {
 		return e.JSON(200, out)
 	}).BindFunc(requireStudent)
 
-	se.Router.PUT("/api/me/peer/{round}", func(e *core.RequestEvent) error {
+	se.Router.POST("/api/me/peer/{round}", func(e *core.RequestEvent) error {
 		var body struct {
 			Reviews []struct {
 				Reviewee string          `json:"reviewee"`
@@ -370,11 +375,8 @@ func registerPeerRoutes(se *core.ServeEvent) {
 			return e.BadRequestError("ข้อมูลไม่ถูกต้อง", err)
 		}
 		round, err := e.App.FindRecordById("peer_rounds", e.Request.PathValue("round"))
-		if err != nil {
+		if err != nil || !round.GetBool("is_open") {
 			return e.NotFoundError("ไม่พบรอบการประเมินนี้", nil)
-		}
-		if !round.GetBool("is_open") {
-			return e.BadRequestError("รอบการประเมินนี้ปิดแล้ว", nil)
 		}
 		idx, err := loadPeerIndex(e.App, []string{e.Auth.Id})
 		if err != nil {
@@ -383,6 +385,13 @@ func registerPeerRoutes(se *core.ServeEvent) {
 		projectID, mates := idx.teammates(round, e.Auth.Id)
 		if projectID == "" {
 			return e.BadRequestError("คุณไม่มีกลุ่มโปรเจกต์ในรอบนี้", nil)
+		}
+		// Reviews are final: only teammates not reviewed yet, all of them at once.
+		missing := map[string]bool{}
+		for _, m := range mates {
+			if !idx.reviewed[round.Id+"|"+e.Auth.Id+"|"+m] {
+				missing[m] = true
+			}
 		}
 
 		type item struct {
@@ -395,6 +404,9 @@ func registerPeerRoutes(se *core.ServeEvent) {
 		for _, rv := range body.Reviews {
 			if !slices.Contains(mates, rv.Reviewee) {
 				return e.BadRequestError("มีรายชื่อที่ไม่ใช่เพื่อนร่วมกลุ่มปัจจุบัน กรุณารีเฟรชหน้าแล้วลองใหม่", nil)
+			}
+			if !missing[rv.Reviewee] {
+				return e.BadRequestError("ส่งการประเมินคนนี้ไปแล้ว แก้ไขไม่ได้ กรุณารีเฟรชหน้า", nil)
 			}
 			if seen[rv.Reviewee] {
 				return e.BadRequestError("ข้อมูลซ้ำ", nil)
@@ -410,8 +422,11 @@ func registerPeerRoutes(se *core.ServeEvent) {
 			}
 			items = append(items, item{rv.Reviewee, score, comment})
 		}
-		if len(items) == 0 {
-			return e.BadRequestError("ยังไม่ได้ให้คะแนน", nil)
+		if len(missing) == 0 {
+			return e.BadRequestError("ประเมินครบแล้ว", nil)
+		}
+		if len(items) != len(missing) {
+			return e.BadRequestError("กรุณาให้คะแนนเพื่อนร่วมกลุ่มให้ครบทุกคน แล้วส่งพร้อมกัน", nil)
 		}
 
 		reviewsCol, err := e.App.FindCollectionByNameOrId("peer_reviews")
@@ -420,27 +435,51 @@ func registerPeerRoutes(se *core.ServeEvent) {
 		}
 		err = e.App.RunInTransaction(func(tx core.App) error {
 			for _, it := range items {
-				rec, err := tx.FindFirstRecordByFilter("peer_reviews",
-					"round = {:round} && reviewer = {:reviewer} && reviewee = {:reviewee}",
-					map[string]any{"round": round.Id, "reviewer": e.Auth.Id, "reviewee": it.reviewee})
-				if err != nil {
-					rec = core.NewRecord(reviewsCol)
-					rec.Set("round", round.Id)
-					rec.Set("reviewer", e.Auth.Id)
-					rec.Set("reviewee", it.reviewee)
-				}
+				rec := core.NewRecord(reviewsCol)
+				rec.Set("round", round.Id)
+				rec.Set("reviewer", e.Auth.Id)
+				rec.Set("reviewee", it.reviewee)
 				rec.Set("project", projectID)
 				rec.Set("score", it.score)
 				rec.Set("comment", it.comment)
 				if err := tx.Save(rec); err != nil {
+					return err // includes the unique index: a concurrent double submit
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return e.BadRequestError("บันทึกไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่", err)
+		}
+		return e.JSON(200, map[string]any{"saved": len(items)})
+	}).BindFunc(requireStudent)
+
+	// Instructor reset: delete one student's reviews in a round so they can
+	// submit again (mis-taps, big team changes). Owner instructor or admin.
+	se.Router.DELETE("/api/peer/rounds/{round}/reviews/{student}", func(e *core.RequestEvent) error {
+		round, err := e.App.FindRecordById("peer_rounds", e.Request.PathValue("round"))
+		if err != nil {
+			return e.NotFoundError("Unknown round.", nil)
+		}
+		if !canWriteOwner(e.Auth, round.GetString("owner")) {
+			return e.ForbiddenError("Only the round's instructor or an admin can reset reviews.", nil)
+		}
+		reviews, err := e.App.FindAllRecords("peer_reviews",
+			dbx.HashExp{"round": round.Id, "reviewer": e.Request.PathValue("student")})
+		if err != nil {
+			return e.InternalServerError("", err)
+		}
+		err = e.App.RunInTransaction(func(tx core.App) error {
+			for _, rv := range reviews {
+				if err := tx.Delete(rv); err != nil {
 					return err
 				}
 			}
 			return nil
 		})
 		if err != nil {
-			return e.BadRequestError("บันทึกไม่สำเร็จ: "+err.Error(), nil)
+			return e.InternalServerError("", err)
 		}
-		return e.JSON(200, map[string]any{"saved": len(items)})
-	}).BindFunc(requireStudent)
+		return e.JSON(200, map[string]any{"deleted": len(reviews)})
+	}).BindFunc(requireInstructor())
 }
