@@ -3,10 +3,11 @@ import { Link, useSearchParams } from 'react-router';
 
 import { OwnerTabs } from '../../components/OwnerTabs';
 import { useUser } from '../../lib/auth';
-import { downloadCsv, parseCsvFile } from '../../lib/csv';
+import { parseCsvFile } from '../../lib/csv';
 import { useOwnerParam } from '../../lib/owner';
 import { type Owner, errMsg, pb } from '../../lib/pb';
-import { useInvalidateScores } from '../../lib/scores';
+import { useAssessments, useInvalidateScores } from '../../lib/scores';
+import PrepareSheet from './PrepareSheet';
 
 type Kind = 'individual' | 'project';
 type Status = 'new' | 'changed' | 'unchanged' | 'error';
@@ -26,13 +27,7 @@ interface ImportResult {
   committed: boolean;
 }
 
-const PROJECT_COLUMNS = [
-  'project',
-  'assessment',
-  'component',
-  'value',
-  'comment',
-] as const;
+const NEW = '__new__';
 
 const badge: Record<Status, string> = {
   new: 'badge-success',
@@ -52,6 +47,19 @@ export default function ScoreUploadPage() {
   const kind: Kind =
     params.get('kind') === 'project' ? 'project' : 'individual';
   const invalidate = useInvalidateScores();
+  const assessments = useAssessments();
+  const projectAssessments = (assessments.data ?? []).filter(
+    (a) => a.owner === owner && a.kind === 'project',
+  );
+  // project sheets hold one assessment: an existing one, or a new name
+  const [picked, setPicked] = useState('');
+  const [newName, setNewName] = useState('');
+  const isNew = picked === NEW;
+  const assessmentName = isNew
+    ? newName.trim()
+    : ((
+        projectAssessments.find((a) => a.id === picked) ?? projectAssessments[0]
+      )?.name ?? '');
 
   const [fileName, setFileName] = useState('');
   const [payload, setPayload] = useState<object | null>(null);
@@ -103,21 +111,17 @@ export default function ScoreUploadPage() {
         }
         data = { columns: headers, rows };
       } else {
-        const missing = PROJECT_COLUMNS.filter(
-          (c) => c !== 'comment' && c !== 'value' && !headers.includes(c),
-        );
-        if (missing.length) {
+        if (!assessmentName) {
           throw new Error(
-            `Missing columns: ${missing.join(', ')}. Found: ${headers.join(', ')}`,
+            'Pick the project assessment (or type a new name) first.',
           );
         }
-        const unknown = headers.filter(
-          (h) => !(PROJECT_COLUMNS as readonly string[]).includes(h),
-        );
-        if (unknown.length) {
-          throw new Error(`Unknown columns: ${unknown.join(', ')}`);
+        if (!headers.includes('project')) {
+          throw new Error(
+            `Missing "project" column. Found: ${headers.join(', ')}`,
+          );
         }
-        data = { rows };
+        data = { assessment: assessmentName, columns: headers, rows };
       }
       setPayload(data);
       await send(data, false, false);
@@ -159,7 +163,9 @@ export default function ScoreUploadPage() {
                 );
               }}
             >
-              {k}
+              {k === 'individual'
+                ? 'Individual scores CSV'
+                : 'Project scores CSV'}
             </button>
           ))}
         </div>
@@ -176,22 +182,70 @@ export default function ScoreUploadPage() {
         )}
       </div>
 
+      {kind === 'project' && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-semibold">{owner} project assessment:</span>
+          <select
+            className="select select-sm w-64"
+            value={
+              isNew
+                ? NEW
+                : (projectAssessments.find((a) => a.name === assessmentName)
+                    ?.id ?? '')
+            }
+            onChange={(e) => {
+              reset();
+              setPicked(e.target.value);
+            }}
+          >
+            {projectAssessments.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+            <option value={NEW}>+ New assessment…</option>
+          </select>
+          {(isNew || projectAssessments.length === 0) && (
+            <input
+              className="input input-sm w-64"
+              placeholder="New assessment name"
+              value={newName}
+              onChange={(e) => {
+                reset();
+                setPicked(NEW);
+                setNewName(e.target.value);
+              }}
+            />
+          )}
+          <span className="text-base-content/60">
+            One sheet = one assessment. Columns are its components.
+          </span>
+        </div>
+      )}
+
+      <PrepareSheet kind={kind} owner={owner} assessmentName={assessmentName} />
+
       <div className="card bg-base-100 shadow-sm">
         <div className="card-body gap-2 text-sm">
+          <h2 className="font-semibold">2. Upload the CSV</h2>
           {kind === 'individual' ? (
             <p>
               Wide format: <code>student_id</code> then one column per{' '}
               <b>{owner}</b> individual assessment, matched by name (e.g.{' '}
               <code>student_id,Quiz 1,Quiz 2,Attendance,Total</code>). Values
-              must be numbers.
+              must be numbers. Columns <code>name</code>, <code>section</code>{' '}
+              and <code>project</code> are ignored.
             </p>
           ) : (
             <p>
-              Long format: <code>{PROJECT_COLUMNS.join(',')}</code>.{' '}
-              <code>project</code> is the <b>{owner}</b> project code (G26).
-              Repeat a (project, assessment, component) row to add more
-              comments. Values may be numbers or letters (8.5, B+). Comments
-              already stored are not added twice.
+              Wide format for <b>{assessmentName || '(pick an assessment)'}</b>:{' '}
+              <code>project</code> (the {owner} project code, e.g. G26), then
+              one column per component (values may be numbers or letters: 8.5,
+              B+), each optionally followed by a{' '}
+              <code>&lt;component&gt; comment</code> column. Several comments in
+              one cell: one per line (Alt+Enter in Excel). Comments already
+              stored are not added twice. Columns <code>name</code> and{' '}
+              <code>members</code> are ignored.
             </p>
           )}
           <p>
@@ -212,36 +266,6 @@ export default function ScoreUploadPage() {
                 e.target.value = '';
               }}
             />
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() =>
-                kind === 'individual'
-                  ? downloadCsv(`${owner}_individual_template.csv`, [
-                      ['student_id', 'Quiz 1', 'Quiz 2', 'Attendance', 'Total'],
-                      ['650610748', '8', '7.5', '10', '85'],
-                    ])
-                  : downloadCsv(`${owner}_project_template.csv`, [
-                      [...PROJECT_COLUMNS],
-                      [
-                        'G26',
-                        'ERPNext/NodeRED',
-                        'ERPNext',
-                        'A',
-                        'Good master data',
-                      ],
-                      ['G26', 'ERPNext/NodeRED', 'ERPNext', '', 'Missing BOM'],
-                      [
-                        'G26',
-                        'ERPNext/NodeRED',
-                        'NodeRED',
-                        '8.5',
-                        'Dashboard works',
-                      ],
-                    ])
-              }
-            >
-              Download template
-            </button>
           </div>
         </div>
       </div>

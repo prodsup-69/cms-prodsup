@@ -207,14 +207,16 @@ student_id,Quiz 1,Quiz 2,Attendance,Total
 ```
 Uploader picks owner (instructors: fixed to own code). Unknown column → option to create assessment.
 
-### 6.3 Project scores (long)
+### 6.3 Project scores (wide, one sheet per assessment)
+Changed from the original long format (2026-12-07) to match how grading is done in Excel.
+The assessment (e.g. `ERPNext/NodeRED`) is picked on the upload page; columns are its components.
 ```
-project,assessment,component,value,comment
-G26,ERPNext/NodeRED,ERPNext,A,Good master data
-G26,ERPNext/NodeRED,ERPNext,,Missing BOM for juice line
-G26,ERPNext/NodeRED,NodeRED,8.5,Dashboard works
+project,name,members,ERPNext,ERPNext comment,NodeRED,NodeRED comment
+G26,,650610748 650610749,A,"Good master data
+Missing BOM for juice line",8.5,Dashboard works
 ```
-Repeated `(project, component)` rows add more comments. Owner picked at upload.
+`<component> comment` columns are optional; several comments in one cell = one per line
+(Alt+Enter). `name` and `members` are reference columns, ignored. Owner picked at upload.
 Also editable in a form (grid of projects × components, comment list per cell).
 
 ---
@@ -325,7 +327,10 @@ so the MVP must work for NR, AC and SR from day one.
 
 Migrations are added per phase (only the collections that phase needs), not all up front.
 
-1. **Foundation (DB, auth, roster, deploy)**
+**Progress (2026-12-07):** phase 1 ✅ done and deployed · phase 2 ✅ done and tested locally with
+real data (see notes below), not yet committed or deployed · phase 3 next · phase 4 not started.
+
+1. **Foundation (DB, auth, roster, deploy)** ✅
    - Migrations: `users`, `projects`, `project_members`, `settings`.
    - Auth: OTP (10 min) + unknown-email error + set password, Gmail SMTP, OTP rate limit.
    - Frontend: routing, student (TH) / instructor (EN) layouts, login + set-password pages.
@@ -335,9 +340,9 @@ Migrations are added per phase (only the collections that phase needs), not all 
      real Gmail SMTP from the server, `pb_data/` backup.
    - **Tesseract spike** (~1 h): run Thai OCR on `_previous_version/prototype/src/images/` to check the
      keywords are readable. Informs phase 4b; no app code.
-2. **Student scores**
+2. **Student scores** ✅
    - Migrations: `assessments`, `assessment_components`, `individual_scores`, `project_scores`.
-   - Individual CSV (wide), project CSV (long) + form, instructor table, visibility.
+   - Individual CSV (wide), project CSV (wide, per assessment) + form, instructor table, visibility.
    - `/api/me/scores` + student page.
    - `scores_unlocked` computation introduced here, checking guard flags only (both off by default → always unlocked).
 3. **Peer review** — *end of MVP*
@@ -351,6 +356,57 @@ Migrations are added per phase (only the collections that phase needs), not all 
      Usable on its own with `ocr_mode = manual` or `approve_all`.
    - **4b. OCR** — tesseract + weighted fuzzy keyword scoring tuned on sample images, `auto` mode,
      load test (200 students × 4 uploads).
+
+### Phase 2 notes (built 2026-12-07)
+- **Backend:** migration `1765300000_phase2_scores.go` (four collections + `users.scores_unlocked`);
+  `scores.go` (integrity hooks + `GET /api/me/scores`); `score_import.go`
+  (`POST /api/scores/import/individual`, `POST /api/scores/import/project`); `unlock.go`.
+- **Rules:** read = any instructor; write = owner instructor or admin (also via the
+  `assessment.owner` / `component.assessment.owner` relation in the rules). Hooks enforce: components
+  only on project assessments, individual scores only on individual assessments and students,
+  project owner = assessment owner, score relations immutable, owner/kind of an assessment
+  locked once it has scores or components.
+- **Decisions made during the build:**
+  - Assessment names are **unique per owner** (CSV columns are matched by name). Component names
+    unique per assessment.
+  - An `individual_scores` record exists **only when there is a value**; clearing a cell deletes it
+    (PocketBase number fields cannot be null). CSV import never deletes.
+  - Project CSV: comments already stored are skipped (re-importing a file is harmless); two
+    different non-empty values for the same cell in one file = error.
+  - Unknown assessments/components in a CSV are created only when the uploader ticks
+    "create missing". New assessments start **hidden**; new components start visible (the parent
+    assessment hides them).
+  - `scores_unlocked` is recomputed on startup, on every user save and on settings change.
+    `/api/me/scores` computes the checklist live as well.
+- **Staff pages:** Assessments (`/staff/assessments`: order, visibility, max, description,
+  components); Scores (`/staff/scores`) with three views: **individual** (students × assessments,
+  inline edit, CSV export), **project** (projects × components, value + comment list per cell),
+  **all** (read-only wide table of every instructor's scores per student, horizontal scroll with
+  pinned header/student column, CSV export); Upload scores (`/staff/upload`): step 1 "Prepare the
+  sheet" shows the live sheet (no fixed template): individual = `student_id,name,section` + the
+  owner's individual assessments, one row per student (section filter); project (wide, one
+  assessment per sheet, picked above) = `project,name,members` + per component `<C>`,
+  `<C> comment`, one row per project, comments joined one per line. Current values filled in by
+  default (checkbox). **Copy table** copies TSV for Excel; **Download CSV** too. Reference
+  columns are ignored on import: individual `name`, `section`, `project`; project `name`,
+  `members` (so no assessment/component can be named that). The project import converts wide
+  rows to per-cell rows server-side (`projectWideToLong`) and reuses the same checks; line
+  numbers in the preview are the sheet's rows. Removing a comment from the sheet does not delete
+  it (imports never delete): use the project grid form.
+- **Student page** (`/me`): tabs per instructor, individual items, one section per own project,
+  or the lock checklist.
+- Student lists are sorted by student ID client-side (numeric-aware). Font: Noto Sans Thai via
+  Tailwind `--font-sans`.
+- **Not built yet:** admin Settings page (guards, OCR settings). Until phases 3/4 exist, turning a
+  guard on locks every student; change guards in the dashboard (`/_/`) if needed.
+- **Verified (2026-12-07):** wide project CSV round trip with a real sheet (`IT Project`, components
+  P1–P4, one graded group, other groups empty): preview showed only the filled cells as new and
+  offered to create the assessment + components; commit worked.
+- **Dev gotcha:** `go run . serve` does not rebuild on Go changes (Vite does for the frontend).
+  After any change in `backend/`, restart the backend, otherwise the UI talks to old routes (this
+  is what caused the "missing assessment / missing component" errors during testing).
+- **Deploy checklist for phase 2:** `./deploy/build.sh`, copy binary + `pb_public` (README §3);
+  the new migration runs on start; no new env settings.
 
 ### Tesseract spike results (2026-12-07, tesseract 5.5.5, `-l tha+eng`, 44 sample images, Windows)
 - Speed: ~0.7 s per image on average (max 2 s), about 4× faster than the 3 s estimate in §7.2.

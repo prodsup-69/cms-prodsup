@@ -59,10 +59,14 @@ Stop-Process -Id <OwningProcess>                                                
 - **Scores** (`/staff/scores`): individual table (students × assessments, inline edit, empty =
   delete, CSV export) and project grid (projects × components, value + comment list per cell).
 - **CSV upload** (`/staff/upload`): individual (wide, `student_id,Quiz 1,...`) via
-  `POST /api/scores/import/individual`, and project (long, `project,assessment,component,value,comment`)
+  `POST /api/scores/import/individual`, and project (wide, one assessment per sheet picked on the
+  page: `project,ERPNext,ERPNext comment,NodeRED,...`, several comments = one per line in the cell)
   via `POST /api/scores/import/project`. Dry-run preview, then commit in one transaction. Empty cells
   change nothing; comments already stored are not added twice. Unknown assessments/components are
-  created on request, **hidden**.
+  created on request, **hidden**. Instead of a fixed template, the page shows the sheet built from
+  live data (real assessment names, all students / projects × components, current values filled
+  in) with **Copy table** (paste into Excel) and **Download CSV**. The individual import ignores the
+  reference columns `name`, `section`, `project`; the project import ignores `name`, `members`.
 - **Students** (`/me`): `GET /api/me/scores` returns only their own visible scores and their own
   projects, one tab per instructor, or the lock checklist when `scores_unlocked` is false.
   `users.scores_unlocked` is server-computed (`backend/unlock.go`). In phase 2 it checks only the

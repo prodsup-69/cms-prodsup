@@ -66,8 +66,11 @@ export default function ScoresPage() {
         {view !== 'all' && (
           <>
             <OwnerTabs owner={owner} onChange={setOwner} />
-            <Link to={`/staff/upload?owner=${owner}`} className="btn btn-sm">
-              Upload CSV
+            <Link
+              to={`/staff/upload?owner=${owner}&kind=${view}`}
+              className="btn btn-sm"
+            >
+              Upload {view} CSV
             </Link>
           </>
         )}

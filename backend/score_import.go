@@ -118,14 +118,17 @@ func registerScoreImportRoutes(se *core.ServeEvent) {
 		})
 	}).BindFunc(requireInstructor())
 
-	// POST /api/scores/import/project
-	// {owner, rows: [{project, assessment, component, value, comment}], createMissing, commit}
+	// POST /api/scores/import/project (wide: one row per project, one sheet per assessment)
+	// {owner, assessment: "ERPNext/NodeRED", columns: ["project", "ERPNext", "ERPNext comment", ...],
+	//  rows: [{project, ERPNext, "ERPNext comment", ...}], createMissing, commit}
 	se.Router.POST("/api/scores/import/project", func(e *core.RequestEvent) error {
 		var body struct {
-			Owner         string             `json:"owner"`
-			Rows          []projectImportRow `json:"rows"`
-			CreateMissing bool               `json:"createMissing"`
-			Commit        bool               `json:"commit"`
+			Owner         string              `json:"owner"`
+			Assessment    string              `json:"assessment"`
+			Columns       []string            `json:"columns"`
+			Rows          []map[string]string `json:"rows"`
+			CreateMissing bool                `json:"createMissing"`
+			Commit        bool                `json:"commit"`
 		}
 		if err := e.BindBody(&body); err != nil {
 			return e.BadRequestError("Invalid body.", err)
@@ -133,11 +136,23 @@ func registerScoreImportRoutes(se *core.ServeEvent) {
 		if !canWriteOwner(e.Auth, body.Owner) {
 			return e.ForbiddenError("You can only import your own scores.", nil)
 		}
-		if len(body.Rows) == 0 || len(body.Rows) > 5000 {
-			return e.BadRequestError("Need 1–5000 rows.", nil)
+		if strings.TrimSpace(body.Assessment) == "" {
+			return e.BadRequestError("Pick a project assessment.", nil)
 		}
+		if len(body.Rows) == 0 || len(body.Rows) > 1000 {
+			return e.BadRequestError("Need 1–1000 rows.", nil)
+		}
+		long, headerErrors := projectWideToLong(body.Assessment, body.Columns, body.Rows)
 		return runScoreImport(e, body.Commit, func(app core.App, apply bool) (*scoreImportResult, error) {
-			return importProjectScores(app, body.Owner, body.Rows, body.CreateMissing, apply)
+			if len(headerErrors) > 0 {
+				res := newScoreImportResult(body.CreateMissing)
+				res.add(importRow{Line: 1, Key: "header", Changes: []string{}, Errors: headerErrors}, false)
+				if apply {
+					return res, errImportInvalid
+				}
+				return res, nil
+			}
+			return importProjectScores(app, body.Owner, long, body.CreateMissing, apply)
 		})
 	}).BindFunc(requireInstructor())
 }
@@ -157,6 +172,11 @@ func fmtNum(f float64) string {
 // ---------------------------------------------------------------------------
 // Individual scores (wide): student_id + one column per assessment.
 // ---------------------------------------------------------------------------
+
+// individualRefColumns are reference columns of the prepared sheet
+// (Upload page → Copy table), ignored on import. So no assessment can use
+// these names as a CSV column.
+var individualRefColumns = map[string]bool{"name": true, "section": true, "project": true}
 
 func importIndividual(app core.App, owner string, columns []string, rows []map[string]string, createMissing, apply bool) (*scoreImportResult, error) {
 	res := newScoreImportResult(createMissing)
@@ -185,7 +205,7 @@ func importIndividual(app core.App, owner string, columns []string, rows []map[s
 	seenCol := map[string]bool{}
 	for _, c := range columns {
 		name := strings.TrimSpace(c)
-		if name == "" || name == "student_id" {
+		if name == "" || name == "student_id" || individualRefColumns[strings.ToLower(name)] {
 			continue
 		}
 		if seenCol[name] {
@@ -352,6 +372,7 @@ type projectImportRow struct {
 	Component  string `json:"component"`
 	Value      string `json:"value"`
 	Comment    string `json:"comment"`
+	Line       int    `json:"line"` // CSV line; 0 = index + 2
 }
 
 func importProjectScores(app core.App, owner string, rows []projectImportRow, createMissing, apply bool) (*scoreImportResult, error) {
@@ -421,6 +442,9 @@ func importProjectScores(app core.App, owner string, rows []projectImportRow, cr
 
 	for i, raw := range rows {
 		line := i + 2
+		if raw.Line > 0 {
+			line = raw.Line
+		}
 		code := strings.ToUpper(strings.TrimSpace(raw.Project))
 		aName := strings.TrimSpace(raw.Assessment)
 		cName := strings.TrimSpace(raw.Component)
@@ -615,4 +639,93 @@ func importProjectScores(app core.App, owner string, rows []projectImportRow, cr
 	}
 	res.Committed = true
 	return res, nil
+}
+
+// projectRefColumns are reference columns of the wide project sheet, ignored on import.
+var projectRefColumns = map[string]bool{"name": true, "members": true}
+
+const commentSuffix = " comment"
+
+// projectWideToLong turns the wide sheet (project + one column per component,
+// optional "<component> comment" columns with one comment per line) into
+// long rows. Empty cells produce nothing, so they never change anything.
+func projectWideToLong(assessment string, columns []string, rows []map[string]string) ([]projectImportRow, []string) {
+	var errs []string
+	hasProject := false
+	var comps []string // component names, header order
+	valueCol := map[string]string{}
+	commentCol := map[string]string{}
+	add := func(comp string) {
+		if _, ok := valueCol[comp]; ok {
+			return
+		}
+		if _, ok := commentCol[comp]; ok {
+			return
+		}
+		comps = append(comps, comp)
+	}
+	for _, raw := range columns {
+		h := strings.TrimSpace(raw)
+		lower := strings.ToLower(h)
+		switch {
+		case h == "":
+		case lower == "project":
+			hasProject = true
+		case projectRefColumns[lower]:
+		case strings.HasSuffix(lower, commentSuffix) && len(h) > len(commentSuffix):
+			comp := strings.TrimSpace(h[:len(h)-len(commentSuffix)])
+			if _, dup := commentCol[comp]; dup {
+				errs = append(errs, fmt.Sprintf("column %q repeated", h))
+				continue
+			}
+			add(comp)
+			commentCol[comp] = raw
+		default:
+			if _, dup := valueCol[h]; dup {
+				errs = append(errs, fmt.Sprintf("column %q repeated", h))
+				continue
+			}
+			add(h)
+			valueCol[h] = raw
+		}
+	}
+	if !hasProject {
+		errs = append(errs, `missing "project" column`)
+	}
+	if len(comps) == 0 {
+		errs = append(errs, "no component columns")
+	}
+	if len(errs) > 0 {
+		return nil, errs
+	}
+
+	var out []projectImportRow
+	for i, row := range rows {
+		line := i + 2
+		code := row["project"]
+		for _, comp := range comps {
+			value := ""
+			if col, ok := valueCol[comp]; ok {
+				value = strings.TrimSpace(row[col])
+			}
+			var comments []string
+			if col, ok := commentCol[comp]; ok {
+				comments = cleanComments(strings.Split(strings.ReplaceAll(row[col], "\r\n", "\n"), "\n"))
+			}
+			if value == "" && len(comments) == 0 {
+				continue
+			}
+			if len(comments) == 0 {
+				comments = []string{""}
+			}
+			for j, c := range comments {
+				r := projectImportRow{Project: code, Assessment: assessment, Component: comp, Comment: c, Line: line}
+				if j == 0 {
+					r.Value = value
+				}
+				out = append(out, r)
+			}
+		}
+	}
+	return out, nil
 }
