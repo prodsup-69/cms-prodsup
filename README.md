@@ -157,5 +157,25 @@ ssh -t $SERVER 'cd ~/cms-prodsup && chmod +x cms-prodsup run.sh && sed -i "s/\r$
 - `ssh -t` gives `sudo` a terminal to ask for the password.
 - `.env` and `pb_data/` are never touched. Migrations run automatically on start.
 
-Tesseract (needed from phase 4): run `pixi install` in a checkout on the server. The
-`linux-64` environment includes `tha.traineddata`.
+### 4. Tesseract (needed from phase 4)
+
+No git checkout is needed on the server: pixi only needs `pixi.toml` and `pixi.lock`.
+
+```bash
+ssh $SERVER 'mkdir -p ~/cms-prodsup/ocr'
+scp pixi.toml pixi.lock $SERVER:~/cms-prodsup/ocr/
+```
+
+On the server:
+
+```bash
+curl -fsSL https://pixi.sh/install.sh | bash     # once, if pixi is not installed
+cd ~/cms-prodsup/ocr
+pixi install --frozen                            # exactly the locked versions (tesseract 5.5.5)
+pixi run tesseract --version
+pixi run tesseract --list-langs                  # must list "tha" (included in the linux-64 env)
+```
+
+The binary is `~/cms-prodsup/ocr/.pixi/envs/default/bin/tesseract`. Call it by that absolute
+path (not `pixi run`), so the app does not depend on `PATH` under supervisord. After changing
+`pixi.toml` or `pixi.lock`, copy both again and rerun `pixi install --frozen`.

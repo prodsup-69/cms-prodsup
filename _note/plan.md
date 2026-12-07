@@ -361,6 +361,10 @@ Migrations are added per phase (only the collections that phase needs), not all 
 - The samples are for course **255441**, so `255217` cannot be tuned on them. Get new 255217 screenshots.
 - Windows tesseract fails silently on Thai file names. The worker must pass an ASCII temp path
   (PocketBase storage names are ASCII anyway).
+- **Linux server (2026-12-07):** pixi env from `pixi.toml` + `pixi.lock` only (no checkout), tesseract 5.5.5,
+  `tha` included. One course-slot sample took ~0.57 s wall time (including `pixi run` startup); output
+  matched Windows (`255441`, `ประเมินแล้ว` exact). stderr prints "Estimating resolution as …" (no DPI in
+  the image): harmless; ignore stderr or pass `--dpi 300`.
 
 ## 11. Assumptions to confirm during build
 - Setup (students, projects, memberships) is admin-only; instructors read only.
