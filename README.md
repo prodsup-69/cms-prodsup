@@ -222,10 +222,16 @@ Back up `pb_data/` (the dashboard can schedule backups).
 
 ```bash
 ./deploy/build.sh
-scp dist/cms-prodsup dist/run.sh $SERVER:~/cms-prodsup/
+scp dist/cms-prodsup $SERVER:~/cms-prodsup/cms-prodsup.new
+scp dist/run.sh $SERVER:~/cms-prodsup/
 tar -C dist -czf - pb_public | ssh $SERVER 'cd ~/cms-prodsup && rm -rf pb_public && tar xzf -'
-ssh -t $SERVER 'cd ~/cms-prodsup && chmod +x cms-prodsup run.sh && sed -i "s/\r$//" run.sh && sudo supervisorctl restart cms-prodsup'
+ssh -t $SERVER 'cd ~/cms-prodsup && mv -f cms-prodsup.new cms-prodsup && chmod +x cms-prodsup run.sh && sed -i "s/\r$//" run.sh && sudo supervisorctl restart cms-prodsup'
 ```
+
+- The binary is uploaded as `cms-prodsup.new` and renamed over the old one, because Linux will not
+  let a running executable be overwritten in place (`scp` reports `dest open ... Failure`, the
+  underlying error is "Text file busy"). The rename is safe: the running process keeps the old
+  file until the restart.
 
 - The `tar | ssh` line sends `pb_public/` as one compressed stream and replaces the old folder,
   so stale hashed assets do not pile up. The site has no frontend for about a second meanwhile.
