@@ -142,7 +142,7 @@ func registerScoreImportRoutes(se *core.ServeEvent) {
 		if len(body.Rows) == 0 || len(body.Rows) > 1000 {
 			return e.BadRequestError("Need 1–1000 rows.", nil)
 		}
-		long, headerErrors := projectWideToLong(body.Assessment, body.Columns, body.Rows)
+		long, renames, headerErrors := projectWideToLong(body.Assessment, body.Columns, body.Rows)
 		return runScoreImport(e, body.Commit, func(app core.App, apply bool) (*scoreImportResult, error) {
 			if len(headerErrors) > 0 {
 				res := newScoreImportResult(body.CreateMissing)
@@ -152,7 +152,7 @@ func registerScoreImportRoutes(se *core.ServeEvent) {
 				}
 				return res, nil
 			}
-			return importProjectScores(app, body.Owner, long, body.CreateMissing, apply)
+			return importProjectScores(app, body.Owner, long, renames, body.CreateMissing, apply)
 		})
 	}).BindFunc(requireInstructor())
 }
@@ -375,7 +375,14 @@ type projectImportRow struct {
 	Line       int    `json:"line"` // CSV line; 0 = index + 2
 }
 
-func importProjectScores(app core.App, owner string, rows []projectImportRow, createMissing, apply bool) (*scoreImportResult, error) {
+// projectRename is a non-empty "name" cell of the wide sheet.
+type projectRename struct {
+	Project string
+	Name    string
+	Line    int
+}
+
+func importProjectScores(app core.App, owner string, rows []projectImportRow, renames []projectRename, createMissing, apply bool) (*scoreImportResult, error) {
 	res := newScoreImportResult(createMissing)
 
 	projects, err := app.FindAllRecords("projects", dbx.HashExp{"owner": owner})
@@ -557,6 +564,44 @@ func importProjectScores(app core.App, owner string, rows []projectImportRow, cr
 		res.add(out, replaced)
 	}
 
+	// ---- project names ("name" column): a non-empty cell renames the project
+	nameWrites := map[*core.Record]string{}
+	seenRename := map[string]int{} // code → first line
+	for _, rn := range renames {
+		code := strings.ToUpper(strings.TrimSpace(rn.Project))
+		name := strings.TrimSpace(rn.Name)
+		p := projectByCode[code]
+		out := importRow{Line: rn.Line, Key: code + " · name", Changes: []string{}, Errors: []string{}}
+		replaced := false
+		switch {
+		case code == "":
+			out.Errors = append(out.Errors, "missing project")
+		case p == nil:
+			out.Errors = append(out.Errors, fmt.Sprintf("unknown %s project %q", owner, code))
+		case seenRename[code] > 0:
+			out.Errors = append(out.Errors, fmt.Sprintf("project %s repeated (line %d)", code, seenRename[code]))
+		case len([]rune(name)) > 200:
+			out.Errors = append(out.Errors, "name too long (max 200)")
+		default:
+			prev := p.GetString("name")
+			out.Name = prev
+			if name != prev {
+				from := prev
+				if from == "" {
+					from = "–"
+				} else {
+					replaced = true
+				}
+				out.Changes = append(out.Changes, fmt.Sprintf("name: %s → %s", from, name))
+				nameWrites[p] = name
+			}
+		}
+		if code != "" && seenRename[code] == 0 {
+			seenRename[code] = rn.Line
+		}
+		res.add(out, replaced)
+	}
+
 	if !apply {
 		return res, nil
 	}
@@ -617,6 +662,13 @@ func importProjectScores(app core.App, owner string, rows []projectImportRow, cr
 		}
 	}
 
+	for p, name := range nameWrites {
+		p.Set("name", name)
+		if err := app.Save(p); err != nil {
+			return res, fmt.Errorf("rename %s: %w", p.GetString("code"), err)
+		}
+	}
+
 	scoresCol, err := app.FindCollectionByNameOrId("project_scores")
 	if err != nil {
 		return res, err
@@ -641,17 +693,20 @@ func importProjectScores(app core.App, owner string, rows []projectImportRow, cr
 	return res, nil
 }
 
-// projectRefColumns are reference columns of the wide project sheet, ignored on import.
-var projectRefColumns = map[string]bool{"name": true, "members": true}
+// projectRefColumns are reference columns of the wide project sheet, ignored on
+// import. ("name" is not: a non-empty cell renames the project.)
+var projectRefColumns = map[string]bool{"members": true}
 
 const commentSuffix = " comment"
 
 // projectWideToLong turns the wide sheet (project + one column per component,
 // optional "<component> comment" columns with one comment per line) into
-// long rows. Empty cells produce nothing, so they never change anything.
-func projectWideToLong(assessment string, columns []string, rows []map[string]string) ([]projectImportRow, []string) {
+// long rows, plus project renames from the "name" column. Empty cells produce
+// nothing, so they never change anything.
+func projectWideToLong(assessment string, columns []string, rows []map[string]string) ([]projectImportRow, []projectRename, []string) {
 	var errs []string
 	hasProject := false
+	nameCol := ""
 	var comps []string // component names, header order
 	valueCol := map[string]string{}
 	commentCol := map[string]string{}
@@ -671,6 +726,12 @@ func projectWideToLong(assessment string, columns []string, rows []map[string]st
 		case h == "":
 		case lower == "project":
 			hasProject = true
+		case lower == "name":
+			if nameCol != "" {
+				errs = append(errs, fmt.Sprintf("column %q repeated", h))
+				continue
+			}
+			nameCol = raw
 		case projectRefColumns[lower]:
 		case strings.HasSuffix(lower, commentSuffix) && len(h) > len(commentSuffix):
 			comp := strings.TrimSpace(h[:len(h)-len(commentSuffix)])
@@ -692,17 +753,23 @@ func projectWideToLong(assessment string, columns []string, rows []map[string]st
 	if !hasProject {
 		errs = append(errs, `missing "project" column`)
 	}
-	if len(comps) == 0 {
+	if len(comps) == 0 && nameCol == "" {
 		errs = append(errs, "no component columns")
 	}
 	if len(errs) > 0 {
-		return nil, errs
+		return nil, nil, errs
 	}
 
 	var out []projectImportRow
+	var renames []projectRename
 	for i, row := range rows {
 		line := i + 2
 		code := row["project"]
+		if nameCol != "" {
+			if name := strings.TrimSpace(row[nameCol]); name != "" {
+				renames = append(renames, projectRename{Project: code, Name: name, Line: line})
+			}
+		}
 		for _, comp := range comps {
 			value := ""
 			if col, ok := valueCol[comp]; ok {
@@ -727,5 +794,5 @@ func projectWideToLong(assessment string, columns []string, rows []map[string]st
 			}
 		}
 	}
-	return out, nil
+	return out, renames, nil
 }

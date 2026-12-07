@@ -218,8 +218,9 @@ G26,,650610748 650610749,A,"Good master data
 Missing BOM for juice line",8.5,Dashboard works
 ```
 `<component> comment` columns are optional; several comments in one cell = one per line
-(Alt+Enter). `name` and `members` are reference columns, ignored. Owner picked at upload.
-Also editable in a form (grid of projects × components, comment list per cell).
+(Alt+Enter). `members` is a reference column, ignored. A non-empty `name` cell renames the project
+(empty keeps it). Owner picked at upload.
+Also editable in a form (grid of projects × components, comment list per cell; click a project to rename it).
 
 ---
 
@@ -314,7 +315,7 @@ Default level descriptions (editable per round):
 **Instructor (English)**
 - Scores table: students × assessments (filter by instructor, section); project scores grid by project
 - Upload own scores (CSV individual / CSV project / project score form)
-- Projects & members (read; unassigned per instructor)
+- Projects & members (read; unassigned per instructor); rename own projects (name only)
 - Evaluations: per-student status, filter `needs_review` / `rejected`, image + OCR text viewer,
   approve / reject (with reason) / override
 - Peer reviews: rounds (activate/deactivate, levels), matrix, missing list, reset, export
@@ -432,8 +433,9 @@ Things to keep in mind in production:
   assessment per sheet, picked above) = `project,name,members` + per component `<C>`,
   `<C> comment`, one row per project, comments joined one per line. Current values filled in by
   default (checkbox). **Copy table** copies TSV for Excel; **Download CSV** too. Reference
-  columns are ignored on import: individual `name`, `section`, `project`; project `name`,
-  `members` (so no assessment/component can be named that). The project import converts wide
+  columns are ignored on import: individual `name`, `section`, `project`; project
+  `members` (so no assessment/component can be named that; a non-empty project `name` cell renames
+  the project: same diff/commit as scores, a name-only sheet is allowed). The project import converts wide
   rows to per-cell rows server-side (`projectWideToLong`) and reuses the same checks; line
   numbers in the preview are the sheet's rows. Removing a comment from the sheet does not delete
   it (imports never delete): use the project grid form.
@@ -514,6 +516,7 @@ Things to keep in mind in production:
   the image): harmless; ignore stderr or pass `--dpi 300`.
 
 ## 11. Assumptions to confirm during build
-- Setup (students, projects, memberships) is admin-only; instructors read only.
+- Setup (students, projects, memberships) is admin-only; instructors read only, except renaming their
+  own projects (`projects.updateRule`: admin, or owner instructor sending no `code`/`owner`/`section`).
 - Re-uploading after approval is not allowed.
 - Rejected students see the instructor's reason and can re-upload.

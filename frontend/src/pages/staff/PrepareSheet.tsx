@@ -60,7 +60,7 @@ export default function PrepareSheet({
           {kind === 'individual' &&
             ' To add a new assessment, add a column with its name. The name and section columns are for reference only and are ignored on upload.'}
           {kind === 'project' &&
-            ' One row per project. Several comments in one cell: one per line (Alt+Enter). To add a component, add a column with its name (and optionally "<name> comment"). The name and members columns are for reference only.'}
+            ' One row per project. Several comments in one cell: one per line (Alt+Enter). To add a component, add a column with its name (and optionally "<name> comment"). Edit the name column to rename projects (empty keeps the current name); the members column is for reference only.'}
         </p>
         <label className="flex items-center gap-2">
           <input

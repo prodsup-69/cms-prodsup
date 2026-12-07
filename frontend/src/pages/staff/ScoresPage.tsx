@@ -3,6 +3,7 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import { ErrorAlert, OwnerTabs } from '../../components/OwnerTabs';
+import RenameProjectDialog from '../../components/RenameProjectDialog';
 import { useUser } from '../../lib/auth';
 import { downloadCsv } from '../../lib/csv';
 import { useOwnerParam } from '../../lib/owner';
@@ -337,6 +338,7 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
     project: Project;
     component: AssessmentComponent;
   } | null>(null);
+  const [renaming, setRenaming] = useState<Project | null>(null);
 
   const projectAssessments = (assessments.data ?? []).filter(
     (a) => a.owner === owner && a.kind === 'project',
@@ -390,7 +392,8 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
         </select>
         <span className="text-sm text-base-content/60">
           {projects.length} projects
-          {editable && ' · click a cell to edit value and comments'}
+          {editable &&
+            ' · click a cell to edit value and comments, a project to rename it'}
         </span>
       </div>
 
@@ -424,7 +427,11 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
             <tbody>
               {projects.map((p) => (
                 <tr key={p.id} className="align-top">
-                  <td className="whitespace-nowrap">
+                  <td
+                    className={`whitespace-nowrap ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
+                    title={editable ? 'Click to rename' : undefined}
+                    onClick={() => editable && setRenaming(p)}
+                  >
                     <div className="font-semibold">{p.code}</div>
                     <div className="text-xs text-base-content/60">
                       {p.name} · {r.membersOf.get(p.id)?.length ?? 0} members
@@ -465,6 +472,12 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
             `${editing.project.id}|${editing.component.id}`,
           )}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {renaming && (
+        <RenameProjectDialog
+          project={renaming}
+          onClose={() => setRenaming(null)}
         />
       )}
     </div>

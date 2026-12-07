@@ -2,8 +2,16 @@ import { useMutation } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import RenameProjectDialog from '../../components/RenameProjectDialog';
 import { useUser } from '../../lib/auth';
-import { OWNERS, type Owner, type Project, errMsg, pb } from '../../lib/pb';
+import {
+  OWNERS,
+  type Owner,
+  type Project,
+  canWrite,
+  errMsg,
+  pb,
+} from '../../lib/pb';
 import { byStudentId, useInvalidateRoster, useRoster } from '../../lib/roster';
 
 export default function ProjectsPage() {
@@ -15,6 +23,8 @@ export default function ProjectsPage() {
   const owner = (OWNERS.find((o) => o === params.get('owner')) ??
     (user?.instructor_code || 'NR')) as Owner;
   const [error, setError] = useState('');
+  const [renaming, setRenaming] = useState<Project | null>(null);
+  const editable = canWrite(user, owner);
 
   const studentById = new Map(r.students.map((s) => [s.id, s]));
   const projects = r.projects.filter((p) => p.owner === owner);
@@ -131,6 +141,14 @@ export default function ProjectsPage() {
                     )}
                   </div>
                   <span className="badge badge-ghost">{mem.length}</span>
+                  {editable && (
+                    <button
+                      className="btn btn-ghost btn-xs"
+                      onClick={() => setRenaming(p)}
+                    >
+                      Rename
+                    </button>
+                  )}
                   {isAdmin && mem.length === 0 && (
                     <button
                       className="btn btn-ghost btn-xs text-error"
@@ -162,6 +180,12 @@ export default function ProjectsPage() {
           <p className="text-base-content/60">No {owner} projects yet.</p>
         )}
       </div>
+      {renaming && (
+        <RenameProjectDialog
+          project={renaming}
+          onClose={() => setRenaming(null)}
+        />
+      )}
     </div>
   );
 }

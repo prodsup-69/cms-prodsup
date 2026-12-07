@@ -244,8 +244,9 @@ export default function ScoreUploadPage() {
               B+), each optionally followed by a{' '}
               <code>&lt;component&gt; comment</code> column. Several comments in
               one cell: one per line (Alt+Enter in Excel). Comments already
-              stored are not added twice. Columns <code>name</code> and{' '}
-              <code>members</code> are ignored.
+              stored are not added twice. A non-empty <code>name</code> cell
+              renames the project (empty keeps the current name); the{' '}
+              <code>members</code> column is ignored.
             </p>
           )}
           <p>
