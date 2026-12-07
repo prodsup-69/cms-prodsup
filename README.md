@@ -54,16 +54,32 @@ Stop-Process -Id <OwningProcess>                                                
 ./deploy/build.sh        # → dist/: linux binary, pb_public/, run.sh, supervisord.conf, env.example
 ```
 
+There is no nginx on the app server: the binary serves both the API and the built frontend
+(`pb_public/`, with SPA fallback to `index.html`). HTTPS is terminated by Nginx Proxy Manager on
+the public-facing server, which reaches this server over WireGuard:
+
+```
+browser ──HTTPS──▶ Nginx Proxy Manager (public server) ──HTTP over WireGuard──▶ cms-prodsup (HTTP_ADDR)
+```
+
 On the server (first time):
 
 1. Copy `dist/*` to e.g. `~/cms-prodsup/`, then `cp env.example .env`, fill it in, and `chmod 600 .env`.
+   - `HTTP_ADDR`: this server's WireGuard IP and a port, e.g. `10.8.0.2:8090`. Not `127.0.0.1`,
+     because the proxy could not reach it, and not `0.0.0.0`, because the app would also listen on
+     the server's other networks.
+   - `APP_URL`: the public HTTPS URL (used in emailed links).
 2. `./cms-prodsup superuser upsert ...` and `./cms-prodsup instructor <email> NR --admin --password -`
    (type the password and press Enter, so it stays out of the shell history).
 3. Install `supervisord.conf` (edit the paths and user first) and run `supervisorctl update`.
-4. If nginx (or another proxy) sits in front, set **Settings → Application → Trusted proxy** to
-   `X-Forwarded-For` in the dashboard. Otherwise every request looks like it comes from 127.0.0.1,
-   and the per-IP rate limits apply to everyone at once.
-5. Back up `pb_data/` (the dashboard can schedule backups).
+4. In Nginx Proxy Manager, add a Proxy Host: your domain → scheme `http`, forward host = the
+   WireGuard IP, forward port = the port from `HTTP_ADDR`. On the SSL tab, request a certificate
+   and turn on Force SSL.
+5. Nothing to do for the client IP: a migration (`backend/migrations/1765200000_trusted_proxy.go`)
+   sets **Trusted proxy** to `X-Forwarded-For` (rightmost IP), so PocketBase sees each student's
+   real IP instead of the proxy's WireGuard IP and the per-IP rate limits apply per student. This
+   is only safe while `HTTP_ADDR` is reachable through the proxy alone.
+6. Back up `pb_data/` (the dashboard can schedule backups).
 
 Updates: build, copy the new `cms-prodsup` and `pb_public/`, then `supervisorctl restart cms-prodsup`.
 Migrations run automatically on start.
