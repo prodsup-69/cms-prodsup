@@ -34,6 +34,8 @@ func main() {
 
 	registerAuth(app)
 	registerRosterHooks(app)
+	registerScoreHooks(app)
+	registerUnlockHooks(app)
 	app.RootCmd.AddCommand(newInstructorCommand(app))
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
@@ -43,6 +45,12 @@ func main() {
 
 		registerAuthRoutes(se)
 		registerRosterRoutes(se)
+		registerScoreRoutes(se)
+
+		// settings may have changed while the server was down (dashboard, migrations)
+		if err := recomputeAllUnlocked(se.App); err != nil {
+			se.App.Logger().Error("recompute scores_unlocked", "error", err)
+		}
 
 		// built frontend next to pb_data (SPA: unknown paths fall back to index.html)
 		publicDir := filepath.Join(filepath.Dir(se.App.DataDir()), "pb_public")

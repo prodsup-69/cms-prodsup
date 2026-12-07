@@ -48,6 +48,27 @@ Stop-Process -Id <OwningProcess>                                                
   (`POST /api/admin/roster/import`). Also manual student/project CRUD, project assignment and
   moves, and a list of students without a project per instructor.
 
+## Phase 2 features
+
+- **Assessments** (`/staff/assessments`): per instructor, `individual` or `project` kind, order,
+  max (display only), description, and a **visible** toggle. Project assessments have components
+  (each with its own visibility; a hidden component also hides its comments). Nothing is calculated.
+- **Permissions:** every instructor reads all scores; each writes only their own (`owner`); admins
+  write any. Enforced by collection rules, plus hooks that keep data consistent (kind checks,
+  project owner = assessment owner, no moving scores between records).
+- **Scores** (`/staff/scores`): individual table (students × assessments, inline edit, empty =
+  delete, CSV export) and project grid (projects × components, value + comment list per cell).
+- **CSV upload** (`/staff/upload`): individual (wide, `student_id,Quiz 1,...`) via
+  `POST /api/scores/import/individual`, and project (long, `project,assessment,component,value,comment`)
+  via `POST /api/scores/import/project`. Dry-run preview, then commit in one transaction. Empty cells
+  change nothing; comments already stored are not added twice. Unknown assessments/components are
+  created on request, **hidden**.
+- **Students** (`/me`): `GET /api/me/scores` returns only their own visible scores and their own
+  projects, one tab per instructor, or the lock checklist when `scores_unlocked` is false.
+  `users.scores_unlocked` is server-computed (`backend/unlock.go`). In phase 2 it checks only the
+  guard flags (both off by default, so everyone is unlocked). It is recomputed on startup, on
+  user save and when `settings` change.
+
 ## Deploy
 
 There is no nginx on the app server: the binary serves both the API and the built frontend

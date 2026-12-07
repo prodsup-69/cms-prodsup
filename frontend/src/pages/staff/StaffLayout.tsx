@@ -8,6 +8,9 @@ export default function StaffLayout() {
     { to: '/staff', label: 'Home', end: true },
     { to: '/staff/students', label: 'Students' },
     { to: '/staff/projects', label: 'Projects' },
+    { to: '/staff/scores', label: 'Scores' },
+    { to: '/staff/assessments', label: 'Assessments' },
+    { to: '/staff/upload', label: 'Upload scores' },
     ...(user?.is_admin ? [{ to: '/staff/import', label: 'Import' }] : []),
   ];
   return (

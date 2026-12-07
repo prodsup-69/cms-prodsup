@@ -2,6 +2,7 @@
 @import 'tailwindcss';
 @plugin "daisyui";
 
-body {
-  font-family: 'Noto Sans Thai', sans-serif;
+/* Tailwind's sans stack: used as the page default and by the font-sans class */
+@theme {
+  --font-sans: 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
 }

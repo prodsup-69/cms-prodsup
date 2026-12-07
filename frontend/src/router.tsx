@@ -3,8 +3,11 @@ import { createBrowserRouter } from 'react-router';
 import { Home, Require } from './components/Guards';
 import LoginPage from './pages/LoginPage';
 import SetPasswordPage from './pages/SetPasswordPage';
+import AssessmentsPage from './pages/staff/AssessmentsPage';
 import ImportPage from './pages/staff/ImportPage';
 import ProjectsPage from './pages/staff/ProjectsPage';
+import ScoreUploadPage from './pages/staff/ScoreUploadPage';
+import ScoresPage from './pages/staff/ScoresPage';
 import StaffHome from './pages/staff/StaffHome';
 import StaffLayout from './pages/staff/StaffLayout';
 import StudentsPage from './pages/staff/StudentsPage';
@@ -42,6 +45,9 @@ export const router = createBrowserRouter([
       { index: true, element: <StaffHome /> },
       { path: 'students', element: <StudentsPage /> },
       { path: 'projects', element: <ProjectsPage /> },
+      { path: 'scores', element: <ScoresPage /> },
+      { path: 'assessments', element: <AssessmentsPage /> },
+      { path: 'upload', element: <ScoreUploadPage /> },
       {
         path: 'import',
         element: (

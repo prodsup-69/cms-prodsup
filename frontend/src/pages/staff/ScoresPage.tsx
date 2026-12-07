@@ -1,0 +1,592 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
+
+import { ErrorAlert, OwnerTabs } from '../../components/OwnerTabs';
+import { useUser } from '../../lib/auth';
+import { downloadCsv } from '../../lib/csv';
+import { useOwnerParam } from '../../lib/owner';
+import {
+  type Assessment,
+  type AssessmentComponent,
+  type IndividualScore,
+  type Owner,
+  type Project,
+  type ProjectScore,
+  type User,
+  canWrite,
+  errMsg,
+  pb,
+} from '../../lib/pb';
+import { useRoster } from '../../lib/roster';
+import {
+  fmtNum,
+  scoreKeys,
+  useAssessments,
+  useComponents,
+  useIndividualScores,
+  useProjectScores,
+} from '../../lib/scores';
+import AllScoresTable from './AllScoresTable';
+
+export default function ScoresPage() {
+  const user = useUser();
+  const [owner, setOwner] = useOwnerParam();
+  const [params, setParams] = useSearchParams();
+  const view =
+    (['individual', 'project', 'all'] as const).find(
+      (v) => v === params.get('view'),
+    ) ?? 'individual';
+  const editable = canWrite(user, owner);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-2xl font-bold">Scores</h1>
+        <div role="tablist" className="tabs tabs-box">
+          {(['individual', 'project', 'all'] as const).map((v) => (
+            <button
+              key={v}
+              role="tab"
+              className={`tab ${v === view ? 'tab-active' : ''}`}
+              onClick={() =>
+                setParams(
+                  (p) => {
+                    p.set('view', v);
+                    return p;
+                  },
+                  { replace: true },
+                )
+              }
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        {view !== 'all' && (
+          <>
+            <OwnerTabs owner={owner} onChange={setOwner} />
+            <Link to={`/staff/upload?owner=${owner}`} className="btn btn-sm">
+              Upload CSV
+            </Link>
+          </>
+        )}
+      </div>
+      {view === 'individual' && (
+        <IndividualTable owner={owner} editable={editable} />
+      )}
+      {view === 'project' && <ProjectGrid owner={owner} editable={editable} />}
+      {view === 'all' && <AllScoresTable />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Individual: students × assessments
+// ---------------------------------------------------------------------------
+
+function IndividualTable({
+  owner,
+  editable,
+}: {
+  owner: Owner;
+  editable: boolean;
+}) {
+  const r = useRoster();
+  const assessments = useAssessments();
+  const scores = useIndividualScores(owner);
+  const [q, setQ] = useState('');
+  const [section, setSection] = useState('');
+  const [error, setError] = useState('');
+
+  const cols = (assessments.data ?? []).filter(
+    (a) => a.owner === owner && a.kind === 'individual',
+  );
+  const sections = useMemo(
+    () => [...new Set(r.students.map((s) => s.section).filter(Boolean))].sort(),
+    [r.students],
+  );
+  const needle = q.trim().toLowerCase();
+  const rows = r.students.filter(
+    (s) =>
+      (!section || s.section === section) &&
+      (!needle ||
+        s.student_id.includes(needle) ||
+        s.name.toLowerCase().includes(needle)),
+  );
+
+  if (r.isLoading || assessments.isLoading || scores.isLoading)
+    return <span className="loading loading-spinner" />;
+  const err = r.error || assessments.error || scores.error;
+  if (err) return <div className="alert alert-error">{errMsg(err)}</div>;
+
+  const exportCsv = () => {
+    const map = scores.data!;
+    downloadCsv(`${owner}_individual_scores.csv`, [
+      ['student_id', 'name', 'section', ...cols.map((a) => a.name)],
+      ...rows.map((s) => [
+        s.student_id,
+        s.name,
+        s.section,
+        ...cols.map((a) => fmtNum(map.get(`${s.id}|${a.id}`)?.value)),
+      ]),
+    ]);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          className="input input-sm w-56"
+          placeholder="Search ID or name"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <select
+          className="select select-sm w-36"
+          value={section}
+          onChange={(e) => setSection(e.target.value)}
+        >
+          <option value="">All sections</option>
+          {sections.map((s) => (
+            <option key={s}>{s}</option>
+          ))}
+        </select>
+        <span className="text-sm text-base-content/60">
+          {rows.length} students
+          {editable && ' · click a cell to edit, empty = delete'}
+        </span>
+        <button className="btn btn-ghost btn-sm ml-auto" onClick={exportCsv}>
+          Export CSV
+        </button>
+      </div>
+
+      <ErrorAlert error={error} onClose={() => setError('')} />
+
+      {cols.length === 0 ? (
+        <p className="text-base-content/60">
+          No {owner} individual assessments yet.{' '}
+          <Link to={`/staff/assessments?owner=${owner}`} className="link">
+            Create one
+          </Link>{' '}
+          or upload a CSV.
+        </p>
+      ) : (
+        <div className="max-h-[75vh] overflow-auto rounded-box bg-base-100 shadow-sm">
+          <table className="table table-pin-rows table-pin-cols table-xs">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <td>Sec</td>
+                {cols.map((a) => (
+                  <td key={a.id} className="text-center">
+                    <AssessmentHeader a={a} />
+                  </td>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.id} className="hover:bg-base-200">
+                  <th className="font-normal whitespace-nowrap">
+                    <span className="font-mono">{s.student_id}</span>{' '}
+                    <span className="text-base-content/70">{s.name}</span>
+                  </th>
+                  <td>{s.section}</td>
+                  {cols.map((a) => (
+                    <td key={a.id} className="p-0 text-center">
+                      <IndividualCell
+                        owner={owner}
+                        student={s}
+                        assessment={a}
+                        score={scores.data!.get(`${s.id}|${a.id}`)}
+                        editable={editable}
+                        onError={setError}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssessmentHeader({ a }: { a: Assessment }) {
+  return (
+    <span
+      className={a.visible_to_student ? '' : 'opacity-50'}
+      title={
+        a.visible_to_student ? 'Visible to students' : 'Hidden from students'
+      }
+    >
+      {a.name}
+      {a.max ? (
+        <span className="font-normal opacity-60"> /{fmtNum(a.max)}</span>
+      ) : null}
+      {!a.visible_to_student && ' 🚫'}
+    </span>
+  );
+}
+
+function IndividualCell({
+  owner,
+  student,
+  assessment,
+  score,
+  editable,
+  onError,
+}: {
+  owner: Owner;
+  student: User;
+  assessment: Assessment;
+  score: IndividualScore | undefined;
+  editable: boolean;
+  onError: (m: string) => void;
+}) {
+  const qc = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const text = fmtNum(score?.value);
+
+  if (!editable) {
+    return (
+      <span className="block px-2" title={score?.note}>
+        {text}
+      </span>
+    );
+  }
+
+  const save = async (el: HTMLInputElement) => {
+    const v = el.value.trim();
+    if (v === text) return;
+    const n = Number(v);
+    if (v !== '' && !Number.isFinite(n)) {
+      onError(`"${v}" is not a number`);
+      el.value = text;
+      return;
+    }
+    setSaving(true);
+    const col = pb.collection('individual_scores');
+    try {
+      let next: IndividualScore | undefined;
+      if (v === '') {
+        if (score) await col.delete(score.id);
+      } else if (score) {
+        next = await col.update<IndividualScore>(score.id, { value: n });
+      } else {
+        next = await col.create<IndividualScore>({
+          student: student.id,
+          assessment: assessment.id,
+          value: n,
+        });
+      }
+      qc.setQueryData<Map<string, IndividualScore>>(
+        scoreKeys.individual(owner),
+        (old) => {
+          const m = new Map(old);
+          const key = `${student.id}|${assessment.id}`;
+          if (next) m.set(key, next);
+          else m.delete(key);
+          return m;
+        },
+      );
+    } catch (e) {
+      onError(errMsg(e));
+      el.value = text;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <input
+      key={text}
+      defaultValue={text}
+      inputMode="decimal"
+      disabled={saving}
+      title={score?.note}
+      className="input input-ghost input-xs w-16 text-center"
+      onBlur={(e) => void save(e.currentTarget)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          e.currentTarget.value = text;
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Project: projects × components of one project assessment
+// ---------------------------------------------------------------------------
+
+function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
+  const r = useRoster();
+  const assessments = useAssessments();
+  const components = useComponents();
+  const [params, setParams] = useSearchParams();
+  const [editing, setEditing] = useState<{
+    project: Project;
+    component: AssessmentComponent;
+  } | null>(null);
+
+  const projectAssessments = (assessments.data ?? []).filter(
+    (a) => a.owner === owner && a.kind === 'project',
+  );
+  const assessment =
+    projectAssessments.find((a) => a.id === params.get('a')) ??
+    projectAssessments[0];
+  const scores = useProjectScores(assessment?.id);
+  const comps = (assessment && components.data?.get(assessment.id)) ?? [];
+  const projects = r.projects.filter((p) => p.owner === owner);
+
+  if (r.isLoading || assessments.isLoading || components.isLoading)
+    return <span className="loading loading-spinner" />;
+  const err = r.error || assessments.error || components.error || scores.error;
+  if (err) return <div className="alert alert-error">{errMsg(err)}</div>;
+
+  if (!assessment) {
+    return (
+      <p className="text-base-content/60">
+        No {owner} project assessments yet.{' '}
+        <Link to={`/staff/assessments?owner=${owner}`} className="link">
+          Create one
+        </Link>{' '}
+        or upload a project CSV.
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          className="select select-sm w-64"
+          value={assessment.id}
+          onChange={(e) =>
+            setParams(
+              (p) => {
+                p.set('a', e.target.value);
+                return p;
+              },
+              { replace: true },
+            )
+          }
+        >
+          {projectAssessments.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name}
+              {a.visible_to_student ? '' : ' (hidden)'}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm text-base-content/60">
+          {projects.length} projects
+          {editable && ' · click a cell to edit value and comments'}
+        </span>
+      </div>
+
+      {comps.length === 0 ? (
+        <p className="text-base-content/60">
+          This assessment has no components yet.{' '}
+          <Link to={`/staff/assessments?owner=${owner}`} className="link">
+            Add components
+          </Link>
+          .
+        </p>
+      ) : scores.isLoading ? (
+        <span className="loading loading-spinner" />
+      ) : (
+        <div className="max-h-[75vh] overflow-auto rounded-box bg-base-100 shadow-sm">
+          <table className="table table-pin-rows table-sm">
+            <thead>
+              <tr>
+                <th>Project</th>
+                {comps.map((c) => (
+                  <th
+                    key={c.id}
+                    className={c.visible_to_student ? '' : 'opacity-50'}
+                  >
+                    {c.name}
+                    {!c.visible_to_student && ' 🚫'}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr key={p.id} className="align-top">
+                  <td className="whitespace-nowrap">
+                    <div className="font-semibold">{p.code}</div>
+                    <div className="text-xs text-base-content/60">
+                      {p.name} · {r.membersOf.get(p.id)?.length ?? 0} members
+                    </div>
+                  </td>
+                  {comps.map((c) => {
+                    const s = scores.data?.get(`${p.id}|${c.id}`);
+                    return (
+                      <td
+                        key={c.id}
+                        className={`min-w-40 ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
+                        onClick={() =>
+                          editable && setEditing({ project: p, component: c })
+                        }
+                      >
+                        <div className="font-semibold">{s?.value}</div>
+                        <ul className="list-disc pl-4 text-xs text-base-content/70">
+                          {(s?.comments ?? []).map((cm, i) => (
+                            <li key={i}>{cm}</li>
+                          ))}
+                        </ul>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {editing && (
+        <ProjectCellDialog
+          assessment={assessment}
+          project={editing.project}
+          component={editing.component}
+          score={scores.data?.get(
+            `${editing.project.id}|${editing.component.id}`,
+          )}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProjectCellDialog({
+  assessment,
+  project,
+  component,
+  score,
+  onClose,
+}: {
+  assessment: Assessment;
+  project: Project;
+  component: AssessmentComponent;
+  score: ProjectScore | undefined;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState(score?.value ?? '');
+  const [comments, setComments] = useState<string[]>(
+    score?.comments?.length ? score.comments : [''],
+  );
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    const clean = comments.map((c) => c.trim()).filter(Boolean);
+    const col = pb.collection('project_scores');
+    try {
+      if (!value.trim() && clean.length === 0) {
+        if (score) await col.delete(score.id);
+      } else if (score) {
+        await col.update(score.id, { value: value.trim(), comments: clean });
+      } else {
+        await col.create({
+          project: project.id,
+          component: component.id,
+          value: value.trim(),
+          comments: clean,
+        });
+      }
+      // this assessment's grid and the "all" table
+      await qc.invalidateQueries({ queryKey: ['project_scores'] });
+      onClose();
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={(el) => {
+        if (el && !el.open) el.showModal();
+      }}
+      className="modal"
+      onClose={onClose}
+    >
+      <form onSubmit={submit} className="modal-box flex flex-col gap-3">
+        <h3 className="text-lg font-bold">
+          {project.owner}-{project.code} · {assessment.name} › {component.name}
+        </h3>
+        {error && (
+          <div className="alert alert-error alert-soft text-sm">{error}</div>
+        )}
+        <label className="flex flex-col gap-1">
+          <span className="text-sm">
+            Value (number or letter, e.g. 8.5, B+)
+          </span>
+          <input
+            className="input w-40"
+            value={value}
+            maxLength={50}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </label>
+        <div className="flex flex-col gap-1">
+          <span className="text-sm">Comments</span>
+          {comments.map((c, i) => (
+            <div key={i} className="flex gap-1">
+              <textarea
+                className="textarea textarea-sm w-full"
+                rows={2}
+                value={c}
+                onChange={(e) =>
+                  setComments(
+                    comments.map((x, j) => (j === i ? e.target.value : x)),
+                  )
+                }
+              />
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm text-error"
+                onClick={() => setComments(comments.filter((_, j) => j !== i))}
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm self-start"
+            onClick={() => setComments([...comments, ''])}
+          >
+            + comment
+          </button>
+        </div>
+        <p className="text-xs text-base-content/60">
+          Empty value and no comments deletes this cell.
+        </p>
+        <div className="modal-action">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn btn-primary" disabled={busy}>
+            Save
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

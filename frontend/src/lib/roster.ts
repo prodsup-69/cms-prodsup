@@ -27,15 +27,20 @@ export function useInvalidateRoster() {
     );
 }
 
+/** Sort by student ID, numeric-aware (so 9-digit and shorter IDs order correctly). */
+export const byStudentId = (a: User, b: User) =>
+  a.student_id.localeCompare(b.student_id, undefined, { numeric: true });
+
 /** Students, projects and memberships, with lookups. ~200 students: load all. */
 export function useRoster() {
   const students = useQuery({
     queryKey: rosterKeys.students,
-    queryFn: () =>
-      pb.collection('users').getFullList<User>({
-        filter: 'role = "student"',
-        sort: 'student_id',
-      }),
+    queryFn: async () =>
+      (
+        await pb.collection('users').getFullList<User>({
+          filter: 'role = "student"',
+        })
+      ).sort(byStudentId),
   });
   const projects = useQuery({
     queryKey: rosterKeys.projects,

@@ -40,7 +40,9 @@ export function downloadCsv(filename: string, rows: string[][]) {
     )
     .join('\r\n');
   // BOM so Excel opens Thai text correctly
-  const blob = new Blob([String.fromCharCode(0xfeff) + text], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob([String.fromCharCode(0xfeff) + text], {
+    type: 'text/csv;charset=utf-8',
+  });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = filename;

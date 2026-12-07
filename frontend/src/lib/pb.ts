@@ -51,3 +51,43 @@ export function errMsg(e: unknown, fallback?: string): string {
   }
   return e instanceof Error ? e.message : String(e);
 }
+
+export type AssessmentKind = 'individual' | 'project';
+
+export interface Assessment extends RecordModel {
+  owner: Owner;
+  kind: AssessmentKind;
+  name: string;
+  visible_to_student: boolean;
+  created: string;
+  order: number;
+  max: number;
+  description: string;
+}
+
+export interface AssessmentComponent extends RecordModel {
+  assessment: string;
+  name: string;
+  visible_to_student: boolean;
+  created: string;
+  order: number;
+}
+
+export interface IndividualScore extends RecordModel {
+  student: string;
+  assessment: string;
+  value: number;
+  note: string;
+}
+
+export interface ProjectScore extends RecordModel {
+  project: string;
+  component: string;
+  value: string;
+  comments: string[] | null;
+}
+
+/** Admins write any owner's scores; instructors only their own. */
+export function canWrite(user: User | null, owner: Owner): boolean {
+  return !!user && (user.is_admin || user.instructor_code === owner);
+}

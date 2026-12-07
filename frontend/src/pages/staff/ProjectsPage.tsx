@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 
 import { useUser } from '../../lib/auth';
 import { OWNERS, type Owner, type Project, errMsg, pb } from '../../lib/pb';
-import { useInvalidateRoster, useRoster } from '../../lib/roster';
+import { byStudentId, useInvalidateRoster, useRoster } from '../../lib/roster';
 
 export default function ProjectsPage() {
   const user = useUser();
@@ -81,7 +81,7 @@ export default function ProjectsPage() {
             </span>
           </h2>
           {unassigned.length > 0 && (
-            <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="grid gap-x-8 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
               {unassigned.map((s) => (
                 <li key={s.id} className="flex items-center gap-2 text-sm">
                   <span className="font-mono">{s.student_id}</span>
@@ -144,7 +144,7 @@ export default function ProjectsPage() {
                   {mem
                     .map((m) => studentById.get(m.student))
                     .filter((s) => !!s)
-                    .sort((a, b) => a.student_id.localeCompare(b.student_id))
+                    .sort(byStudentId)
                     .map((s) => (
                       <li key={s.id}>
                         <span className="font-mono text-base-content/70">
