@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 
 import { ErrorAlert, OwnerTabs } from '../../components/OwnerTabs';
 import RenameProjectDialog from '../../components/RenameProjectDialog';
+import TopScrollbar from '../../components/TopScrollbar';
 import { useUser } from '../../lib/auth';
 import { downloadCsv } from '../../lib/csv';
 import { useOwnerParam } from '../../lib/owner';
@@ -351,6 +352,8 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
     component: AssessmentComponent;
   } | null>(null);
   const [renaming, setRenaming] = useState<Project | null>(null);
+  const [grading, setGrading] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [sort, setSort] = useState<'none' | 'desc' | 'asc'>('none');
 
   const projectAssessments = (assessments.data ?? []).filter(
@@ -453,7 +456,7 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
         <span className="text-sm text-base-content/60">
           {projects.length} projects
           {editable &&
-            ' · click a cell to edit value and comments, a project to rename it'}
+            ' · click a project to grade all its components, a cell to edit one'}
         </span>
       </div>
 
@@ -468,106 +471,129 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
       ) : scores.isLoading ? (
         <span className="loading loading-spinner" />
       ) : (
-        <div className="max-h-[75vh] overflow-auto rounded-box bg-base-100 shadow-sm">
-          <table className="table table-pin-rows table-sm">
-            <thead>
-              <tr>
-                <th className={pinProject}>Project</th>
-                <th className={pinTotal}>
-                  <button
-                    type="button"
-                    className="cursor-pointer hover:underline"
-                    title="Visible components only. Click to sort."
-                    onClick={() =>
-                      setSort(
-                        sort === 'none'
-                          ? 'desc'
-                          : sort === 'desc'
-                            ? 'asc'
-                            : 'none',
-                      )
-                    }
-                  >
-                    Total
-                    {max ? (
-                      <span className="font-normal opacity-60">
-                        {' '}
-                        /{fmtNum(max)}
-                      </span>
-                    ) : null}
-                    {sort === 'desc' ? ' ↓' : sort === 'asc' ? ' ↑' : ''}
-                  </button>
-                </th>
-                {comps.map((c) => (
-                  <th
-                    key={c.id}
-                    className={c.visible_to_student ? '' : 'opacity-50'}
-                  >
-                    {c.name}
-                    {!c.visible_to_student && ' 🚫'}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => (
-                <tr key={p.id} className="align-top">
-                  <td
-                    className={`${pinProject} ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
-                    title={editable ? 'Click to rename' : undefined}
-                    onClick={() => editable && setRenaming(p)}
-                  >
-                    <div className="w-50 truncate font-semibold">{p.code}</div>
-                    <div
-                      className="w-50 truncate text-xs text-base-content/60"
-                      title={p.name}
+        <div className="flex flex-col gap-1">
+          <TopScrollbar target={box} />
+          <div
+            ref={box}
+            className="max-h-[75vh] overflow-auto rounded-box bg-base-100 shadow-sm"
+          >
+            <table className="table table-pin-rows table-sm">
+              <thead>
+                <tr>
+                  <th className={pinProject}>Project</th>
+                  <th className={pinTotal}>
+                    <button
+                      type="button"
+                      className="cursor-pointer hover:underline"
+                      title="Visible components only. Click to sort."
+                      onClick={() =>
+                        setSort(
+                          sort === 'none'
+                            ? 'desc'
+                            : sort === 'desc'
+                              ? 'asc'
+                              : 'none',
+                        )
+                      }
                     >
-                      {p.name} · {r.membersOf.get(p.id)?.length ?? 0} members
-                    </div>
-                  </td>
-                  <td className={pinTotal}>
-                    <TotalCell sum={totals.get(p.id)!} max={max} />
-                  </td>
-                  {comps.map((c) => {
-                    const s = scores.data?.get(`${p.id}|${c.id}`);
-                    return (
-                      <td
-                        key={c.id}
-                        className={`min-w-40 ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
-                        onClick={() =>
-                          editable && setEditing({ project: p, component: c })
-                        }
-                      >
-                        <div className="font-semibold">{s?.value}</div>
-                        <ul className="list-disc pl-4 text-xs text-base-content/70">
-                          {(s?.comments ?? []).map((cm, i) => (
-                            <li key={i}>{cm}</li>
-                          ))}
-                        </ul>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr>
-                <th className={pinProject}>Average</th>
-                <th className={pinTotal}>{totalAverage}</th>
-                {comps.map((c) => (
-                  <th
-                    key={c.id}
-                    className={c.visible_to_student ? '' : 'opacity-50'}
-                  >
-                    {compAverage(c)}
+                      Total
+                      {max ? (
+                        <span className="font-normal opacity-60">
+                          {' '}
+                          /{fmtNum(max)}
+                        </span>
+                      ) : null}
+                      {sort === 'desc' ? ' ↓' : sort === 'asc' ? ' ↑' : ''}
+                    </button>
                   </th>
+                  {comps.map((c) => (
+                    <th
+                      key={c.id}
+                      className={c.visible_to_student ? '' : 'opacity-50'}
+                    >
+                      {c.name}
+                      {!c.visible_to_student && ' 🚫'}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <tr key={p.id} className="align-top">
+                    <td
+                      className={`${pinProject} ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
+                      title={
+                        editable ? 'Click to grade this project' : undefined
+                      }
+                      onClick={() => editable && setGrading(p.id)}
+                    >
+                      <div className="w-50 truncate font-semibold">
+                        {p.code}
+                      </div>
+                      <div
+                        className="w-50 truncate text-xs text-base-content/60"
+                        title={p.name}
+                      >
+                        {p.name} · {r.membersOf.get(p.id)?.length ?? 0} members
+                      </div>
+                    </td>
+                    <td className={pinTotal}>
+                      <TotalCell sum={totals.get(p.id)!} max={max} />
+                    </td>
+                    {comps.map((c) => {
+                      const s = scores.data?.get(`${p.id}|${c.id}`);
+                      return (
+                        <td
+                          key={c.id}
+                          className={`min-w-40 ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
+                          onClick={() =>
+                            editable && setEditing({ project: p, component: c })
+                          }
+                        >
+                          <div className="font-semibold">{s?.value}</div>
+                          <ul className="list-disc pl-4 text-xs text-base-content/70">
+                            {(s?.comments ?? []).map((cm, i) => (
+                              <li key={i}>{cm}</li>
+                            ))}
+                          </ul>
+                        </td>
+                      );
+                    })}
+                  </tr>
                 ))}
-              </tr>
-            </tfoot>
-          </table>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th className={pinProject}>Average</th>
+                  <th className={pinTotal}>{totalAverage}</th>
+                  {comps.map((c) => (
+                    <th
+                      key={c.id}
+                      className={c.visible_to_student ? '' : 'opacity-50'}
+                    >
+                      {compAverage(c)}
+                    </th>
+                  ))}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       )}
 
+      {grading && rows.some((p) => p.id === grading) && (
+        <ProjectGradeDialog
+          assessment={assessment}
+          comps={comps}
+          order={rows}
+          projectId={grading}
+          onNavigate={setGrading}
+          members={(p) => r.membersOf.get(p.id)?.length ?? 0}
+          scores={scores.data}
+          onRename={setRenaming}
+          onClose={() => setGrading(null)}
+        />
+      )}
       {editing && (
         <ProjectCellDialog
           assessment={assessment}
@@ -585,6 +611,389 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
           onClose={() => setRenaming(null)}
         />
       )}
+    </div>
+  );
+}
+
+/**
+ * Grade one project on every component of the assessment, one under the other.
+ * Built for live presentations: each field saves when it loses focus, and the
+ * modal keeps the rest of the grid out of reach. Prev / Next step through the
+ * projects in the grid's current order.
+ */
+function ProjectGradeDialog({
+  assessment,
+  comps,
+  order,
+  projectId,
+  onNavigate,
+  members,
+  scores,
+  onRename,
+  onClose,
+}: {
+  assessment: Assessment;
+  comps: AssessmentComponent[];
+  order: Project[];
+  projectId: string;
+  onNavigate: (id: string) => void;
+  members: (p: Project) => number;
+  scores: Map<string, ProjectScore> | undefined;
+  onRename: (p: Project) => void;
+  onClose: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  // Saves in flight, and the fields whose last save failed (by cell key).
+  const pending = useRef(new Set<Promise<boolean>>());
+  const [saving, setSaving] = useState(0);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const failures = useRef(new Map<string, string>());
+  // a copy of failures for rendering (the ref is read right after awaiting)
+  const [failed, setFailed] = useState(new Map<string, string>());
+  const showFailures = () => setFailed(new Map(failures.current));
+
+  const index = order.findIndex((p) => p.id === projectId);
+  const project = order[index];
+  const prev = order[index - 1];
+  const next = order[index + 1];
+
+  const visibleComps = comps.filter((c) => c.visible_to_student);
+  const total = sumScores(
+    visibleComps.map((c) => scores?.get(`${project.id}|${c.id}`)?.value),
+  );
+
+  const track = (key: string, label: string, p: Promise<boolean>) => {
+    pending.current.add(p);
+    setSaving(pending.current.size);
+    p.then(
+      (changed) => {
+        if (failures.current.delete(key)) showFailures();
+        if (changed) setSavedAt(new Date());
+      },
+      (err) => {
+        failures.current.set(key, `${label}: ${errMsg(err)}`);
+        showFailures();
+      },
+    ).finally(() => {
+      pending.current.delete(p);
+      setSaving(pending.current.size);
+    });
+  };
+
+  /** Save the focused field, wait for every save, then leave if all went well. */
+  const leave = async (then: () => void) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    await Promise.allSettled([...pending.current]);
+    if (
+      failures.current.size > 0 &&
+      !confirm('Some fields could not be saved and will be lost. Leave anyway?')
+    )
+      return;
+    failures.current.clear();
+    showFailures();
+    then();
+  };
+
+  const go = (p: Project | undefined) =>
+    p &&
+    void leave(() => {
+      onNavigate(p.id);
+      box.current?.scrollTo({ top: 0 });
+    });
+
+  return (
+    <dialog
+      ref={(el) => {
+        if (el && !el.open) el.showModal();
+      }}
+      className="modal"
+      onCancel={(e) => {
+        // Esc: save the field being typed in before closing
+        e.preventDefault();
+        void leave(onClose);
+      }}
+    >
+      <div className="modal-box flex max-h-[90vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+        <div className="flex flex-col gap-1 border-b border-base-300 p-4">
+          <div className="flex items-start gap-2">
+            <div className="mr-auto min-w-0">
+              <h3 className="flex items-center gap-1 text-lg font-bold">
+                <span>
+                  {project.owner}-{project.code}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  title="Rename project"
+                  onClick={() => onRename(project)}
+                >
+                  ✏️
+                </button>
+              </h3>
+              <div className="truncate text-sm text-base-content/60">
+                {project.name} · {members(project)} members
+              </div>
+            </div>
+            <div className="join">
+              <button
+                type="button"
+                className="btn join-item btn-sm"
+                disabled={!prev}
+                title={prev ? `${prev.owner}-${prev.code}` : undefined}
+                onClick={() => go(prev)}
+              >
+                ← Prev
+              </button>
+              <span className="btn join-item pointer-events-none btn-sm font-normal">
+                {index + 1} / {order.length}
+              </span>
+              <button
+                type="button"
+                className="btn join-item btn-sm"
+                disabled={!next}
+                title={next ? `${next.owner}-${next.code}` : undefined}
+                onClick={() => go(next)}
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-base-content/70">{assessment.name}</span>
+            <span className="flex items-center gap-2">
+              Total
+              <TotalCell sum={total} max={assessment.max} />
+              {assessment.max ? (
+                <span className="text-base-content/60">
+                  / {fmtNum(assessment.max)}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        </div>
+
+        <div
+          ref={box}
+          className="flex min-h-0 flex-col gap-4 overflow-y-auto p-4"
+        >
+          {comps.map((c, i) => {
+            const key = `${project.id}|${c.id}`;
+            return (
+              <GradeField
+                key={key}
+                cellKey={key}
+                assessmentId={assessment.id}
+                project={project}
+                component={c}
+                score={scores?.get(key)}
+                autoFocus={i === 0}
+                failed={failed.has(key)}
+                track={track}
+              />
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-2 border-t border-base-300 p-4">
+          {[...failed.values()].map((m) => (
+            <div key={m} className="alert alert-error alert-soft py-2 text-sm">
+              {m}
+            </div>
+          ))}
+          <div className="flex items-center gap-2">
+            <span className="mr-auto text-xs text-base-content/60">
+              {saving > 0 ? (
+                <>
+                  <span className="loading loading-spinner loading-xs" />{' '}
+                  Saving…
+                </>
+              ) : savedAt ? (
+                `Saved ${savedAt.toLocaleTimeString()}`
+              ) : (
+                'Each field saves when you leave it · Enter jumps to the next value'
+              )}
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void leave(onClose)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+/** One component's value and comments inside ProjectGradeDialog. */
+function GradeField({
+  cellKey,
+  assessmentId,
+  project,
+  component,
+  score,
+  autoFocus,
+  failed,
+  track,
+}: {
+  cellKey: string;
+  assessmentId: string;
+  project: Project;
+  component: AssessmentComponent;
+  score: ProjectScore | undefined;
+  autoFocus: boolean;
+  failed: boolean;
+  track: (key: string, label: string, p: Promise<boolean>) => void;
+}) {
+  const qc = useQueryClient();
+  const [value, setValue] = useState(score?.value ?? '');
+  const [comments, setComments] = useState<string[]>(
+    score?.comments?.length ? score.comments : [''],
+  );
+  const [focusLast, setFocusLast] = useState(false);
+  // Refs so a save always sends the latest text, and saves run one at a time
+  // (a create must finish before the next save can update that record).
+  const draft = useRef({ value, comments });
+  const recordId = useRef(score?.id);
+  const snapshot = (v: string, cs: string[]) =>
+    JSON.stringify([v.trim(), cs.map((c) => c.trim()).filter(Boolean)]);
+  const lastSaved = useRef(snapshot(score?.value ?? '', score?.comments ?? []));
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+
+  const update = (v: string, cs: string[]) => {
+    draft.current = { value: v, comments: cs };
+    setValue(v);
+    setComments(cs);
+  };
+
+  const save = () => {
+    const run = async () => {
+      const v = draft.current.value.trim();
+      const clean = draft.current.comments.map((c) => c.trim()).filter(Boolean);
+      const snap = snapshot(v, clean);
+      if (snap === lastSaved.current) return false;
+      const col = pb.collection('project_scores');
+      let rec: ProjectScore | undefined;
+      if (!v && clean.length === 0) {
+        if (recordId.current) await col.delete(recordId.current);
+        recordId.current = undefined;
+      } else if (recordId.current) {
+        rec = await col.update<ProjectScore>(recordId.current, {
+          value: v,
+          comments: clean,
+        });
+      } else {
+        rec = await col.create<ProjectScore>({
+          project: project.id,
+          component: component.id,
+          value: v,
+          comments: clean,
+        });
+        recordId.current = rec.id;
+      }
+      lastSaved.current = snap;
+      qc.setQueryData<Map<string, ProjectScore>>(
+        scoreKeys.project(assessmentId),
+        (old) => {
+          const m = new Map(old);
+          if (rec) m.set(cellKey, rec);
+          else m.delete(cellKey);
+          return m;
+        },
+      );
+      void qc.invalidateQueries({ queryKey: ['project_scores', 'all'] });
+      return true;
+    };
+    const p = chain.current.then(run);
+    chain.current = p.catch(() => {});
+    track(cellKey, component.name, p);
+  };
+
+  return (
+    <div
+      className={`flex flex-col gap-1 rounded-box border p-3 ${failed ? 'border-error' : 'border-base-300'}`}
+    >
+      <label className="flex items-center gap-3">
+        <span
+          className={`mr-auto font-semibold ${component.visible_to_student ? '' : 'opacity-60'}`}
+        >
+          {component.name}
+          {!component.visible_to_student && (
+            <span className="font-normal text-xs"> 🚫 hidden</span>
+          )}
+        </span>
+        <input
+          className="input input-sm w-32 text-right"
+          data-grade-value
+          value={value}
+          maxLength={50}
+          placeholder="value"
+          autoFocus={autoFocus}
+          onChange={(e) => update(e.target.value, draft.current.comments)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const all = [
+              ...(e.currentTarget
+                .closest('dialog')
+                ?.querySelectorAll<HTMLInputElement>('[data-grade-value]') ??
+                []),
+            ];
+            const nextInput = all[all.indexOf(e.currentTarget) + 1];
+            if (nextInput) nextInput.focus();
+            else e.currentTarget.blur();
+          }}
+        />
+      </label>
+      {comments.map((c, i) => (
+        <div key={i} className="flex gap-1">
+          <textarea
+            className="textarea textarea-sm min-h-0 w-full"
+            rows={1}
+            placeholder="comment"
+            value={c}
+            autoFocus={focusLast && i === comments.length - 1}
+            onChange={(e) =>
+              update(
+                draft.current.value,
+                draft.current.comments.map((x, j) =>
+                  j === i ? e.target.value : x,
+                ),
+              )
+            }
+            onBlur={save}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm text-error"
+            title="Remove comment"
+            tabIndex={-1}
+            onClick={() => {
+              update(
+                draft.current.value,
+                draft.current.comments.filter((_, j) => j !== i),
+              );
+              save();
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn btn-ghost btn-xs self-start"
+        tabIndex={-1}
+        onClick={() => {
+          setFocusLast(true);
+          update(draft.current.value, [...draft.current.comments, '']);
+        }}
+      >
+        + comment
+      </button>
     </div>
   );
 }
