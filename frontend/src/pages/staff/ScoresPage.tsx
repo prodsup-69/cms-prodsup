@@ -11,12 +11,16 @@ import {
   type Assessment,
   type AssessmentComponent,
   type IndividualScore,
+  OWNERS,
   type Owner,
   type Project,
   type ProjectScore,
+  SCORE_OWNERS,
+  type ScoreOwner,
   type User,
   canWrite,
   errMsg,
+  ownerLabel,
   pb,
 } from '../../lib/pb';
 import { useRoster } from '../../lib/roster';
@@ -34,12 +38,15 @@ import AllScoresTable from './AllScoresTable';
 
 export default function ScoresPage() {
   const user = useUser();
-  const [owner, setOwner] = useOwnerParam();
   const [params, setParams] = useSearchParams();
   const view =
     (['individual', 'project', 'all'] as const).find(
       (v) => v === params.get('view'),
     ) ?? 'individual';
+  // course scores are individual only: the project view offers instructors
+  const owners: readonly ScoreOwner[] =
+    view === 'project' ? OWNERS : SCORE_OWNERS;
+  const [owner, setOwner] = useOwnerParam(owners);
   const editable = canWrite(user, owner);
 
   return (
@@ -68,7 +75,7 @@ export default function ScoresPage() {
         </div>
         {view !== 'all' && (
           <>
-            <OwnerTabs owner={owner} onChange={setOwner} />
+            <OwnerTabs owner={owner} onChange={setOwner} owners={owners} />
             <Link
               to={`/staff/upload?owner=${owner}&kind=${view}`}
               className="btn btn-sm"
@@ -81,7 +88,10 @@ export default function ScoresPage() {
       {view === 'individual' && (
         <IndividualTable owner={owner} editable={editable} />
       )}
-      {view === 'project' && <ProjectGrid owner={owner} editable={editable} />}
+      {view === 'project' && (
+        // useOwnerParam only returns an instructor here
+        <ProjectGrid owner={owner as Owner} editable={editable} />
+      )}
       {view === 'all' && <AllScoresTable />}
     </div>
   );
@@ -95,7 +105,7 @@ function IndividualTable({
   owner,
   editable,
 }: {
-  owner: Owner;
+  owner: ScoreOwner;
   editable: boolean;
 }) {
   const r = useRoster();
@@ -171,7 +181,7 @@ function IndividualTable({
 
       {cols.length === 0 ? (
         <p className="text-base-content/60">
-          No {owner} individual assessments yet.{' '}
+          No {ownerLabel(owner)} individual assessments yet.{' '}
           <Link to={`/staff/assessments?owner=${owner}`} className="link">
             Create one
           </Link>{' '}
@@ -246,7 +256,7 @@ function IndividualCell({
   editable,
   onError,
 }: {
-  owner: Owner;
+  owner: ScoreOwner;
   student: User;
   assessment: Assessment;
   score: IndividualScore | undefined;

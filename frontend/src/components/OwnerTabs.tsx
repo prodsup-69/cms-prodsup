@@ -1,24 +1,27 @@
-import { OWNERS, type Owner } from '../lib/pb';
+import { OWNERS, type ScoreOwner, ownerLabel } from '../lib/pb';
 
-export function OwnerTabs({
+export function OwnerTabs<T extends ScoreOwner>({
   owner,
   onChange,
   count,
+  owners = OWNERS as unknown as readonly T[],
 }: {
-  owner: Owner;
-  onChange: (o: Owner) => void;
-  count?: (o: Owner) => number;
+  owner: T;
+  onChange: (o: T) => void;
+  count?: (o: T) => number;
+  /** tabs to show (instructors by default) */
+  owners?: readonly T[];
 }) {
   return (
     <div role="tablist" className="tabs tabs-box">
-      {OWNERS.map((o) => (
+      {owners.map((o) => (
         <button
           key={o}
           role="tab"
           className={`tab ${o === owner ? 'tab-active' : ''}`}
           onClick={() => onChange(o)}
         >
-          {o}
+          {ownerLabel(o)}
           {count && (
             <span className="ml-1 text-xs opacity-60">({count(o)})</span>
           )}

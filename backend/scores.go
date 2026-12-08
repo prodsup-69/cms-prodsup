@@ -23,6 +23,16 @@ func registerScoreHooks(app core.App) {
 	app.OnRecordCreate("assessments").BindFunc(normalizeAssessment)
 	app.OnRecordUpdate("assessments").BindFunc(normalizeAssessment)
 
+	// Course assessments are individual only (projects always belong to an instructor).
+	courseIndividualOnly := func(e *core.RecordEvent) error {
+		if e.Record.GetString("owner") == courseOwner && e.Record.GetString("kind") != "individual" {
+			return apis.NewBadRequestError("Course assessments must be individual.", nil)
+		}
+		return e.Next()
+	}
+	app.OnRecordCreate("assessments").BindFunc(courseIndividualOnly)
+	app.OnRecordUpdate("assessments").BindFunc(courseIndividualOnly)
+
 	// Changing owner or kind would orphan scores entered under the old meaning.
 	app.OnRecordUpdate("assessments").BindFunc(func(e *core.RecordEvent) error {
 		orig := e.Record.Original()
@@ -257,7 +267,7 @@ func buildStudentScores(app core.App, studentID string) ([]meOwner, error) {
 	}
 
 	out := []meOwner{}
-	for _, owner := range owners {
+	for _, owner := range scoreOwners {
 		o := meOwner{Owner: owner, InstructorName: instructorNames[owner], Individual: []meIndividual{}, Projects: []meProject{}}
 		project := projectByOwner[owner]
 		var pa []meAssessment
@@ -321,10 +331,10 @@ func requireInstructor() func(e *core.RequestEvent) error {
 	}
 }
 
-// canWriteOwner: admins and superusers write any owner's scores,
-// instructors only their own.
+// canWriteOwner: admins and superusers write any owner's scores (course
+// included), instructors only their own.
 func canWriteOwner(auth *core.Record, owner string) bool {
-	if !slices.Contains(owners, owner) {
+	if !slices.Contains(scoreOwners, owner) {
 		return false
 	}
 	if auth.IsSuperuser() || auth.GetBool("is_admin") {

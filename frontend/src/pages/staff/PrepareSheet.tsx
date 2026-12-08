@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { downloadCsv } from '../../lib/csv';
-import { type Owner, errMsg } from '../../lib/pb';
+import { type Owner, type ScoreOwner, errMsg } from '../../lib/pb';
 import { useRoster } from '../../lib/roster';
 import {
   fmtNum,
@@ -32,7 +32,7 @@ export default function PrepareSheet({
   assessmentName,
 }: {
   kind: 'individual' | 'project';
-  owner: Owner;
+  owner: ScoreOwner;
   /** project sheets: the assessment the columns belong to */
   assessmentName: string;
 }) {
@@ -43,7 +43,7 @@ export default function PrepareSheet({
       <IndividualSheet owner={owner} fill={fill} onCopied={setCopied} />
     ) : (
       <ProjectSheet
-        owner={owner}
+        owner={owner as Owner} // project sheets are instructor-only
         assessmentName={assessmentName}
         fill={fill}
         onCopied={setCopied}
@@ -152,7 +152,7 @@ function IndividualSheet({
   fill,
   onCopied,
 }: {
-  owner: Owner;
+  owner: ScoreOwner;
   fill: boolean;
   onCopied: (msg: string) => void;
 }) {

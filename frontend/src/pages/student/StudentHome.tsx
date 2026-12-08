@@ -150,7 +150,11 @@ function ScoreTabs({ owners }: { owners: MyScores['owners'] }) {
             className={`tab ${x === o ? 'tab-active' : ''}`}
             onClick={() => setActive(i)}
           >
-            {x.instructorName ? `อ.${x.instructorName}` : x.owner}
+            {x.owner === 'COURSE'
+              ? 'ภาพรวมรายวิชา'
+              : x.instructorName
+                ? `อ.${x.instructorName}`
+                : x.owner}
           </button>
         ))}
       </div>

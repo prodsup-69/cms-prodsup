@@ -8,8 +8,11 @@ import {
   type Assessment,
   type AssessmentComponent,
   type AssessmentKind,
+  SCORE_OWNERS,
+  type ScoreOwner,
   canWrite,
   errMsg,
+  ownerLabel,
   pb,
 } from '../../lib/pb';
 import {
@@ -21,7 +24,7 @@ import {
 
 export default function AssessmentsPage() {
   const user = useUser();
-  const [owner, setOwner] = useOwnerParam();
+  const [owner, setOwner] = useOwnerParam(SCORE_OWNERS);
   const assessments = useAssessments();
   const components = useComponents();
   const invalidate = useInvalidateScores();
@@ -64,6 +67,7 @@ export default function AssessmentsPage() {
         <OwnerTabs
           owner={owner}
           onChange={setOwner}
+          owners={SCORE_OWNERS}
           count={(o) =>
             (assessments.data ?? []).filter((a) => a.owner === o).length
           }
@@ -74,7 +78,10 @@ export default function AssessmentsPage() {
         Raw scores only, nothing is calculated (enter &quot;Total&quot; as its
         own individual assessment). Students see an item only when it is{' '}
         <b>visible</b>. A hidden component also hides its comments.
-        {!editable && ` You can view ${owner}'s assessments but not edit them.`}
+        {owner === 'COURSE' &&
+          ' Course assessments belong to no instructor (e.g. the overall score): individual only, admin only, shown to students as the first tab "ภาพรวมรายวิชา".'}
+        {!editable &&
+          ` You can view ${ownerLabel(owner)} assessments but not edit them.`}
       </p>
 
       <ErrorAlert error={error} onClose={() => setError('')} />
@@ -200,8 +207,8 @@ export default function AssessmentsPage() {
             {list.length === 0 && (
               <tr>
                 <td colSpan={7} className="text-base-content/60">
-                  No {owner} assessments yet. Create one here, or upload a score
-                  CSV and let it create the missing ones.
+                  No {ownerLabel(owner)} assessments yet. Create one here, or
+                  upload a score CSV and let it create the missing ones.
                 </td>
               </tr>
             )}
@@ -228,12 +235,14 @@ function NewAssessmentForm({
   nextOrder,
   onSaved,
 }: {
-  owner: string;
+  owner: ScoreOwner;
   nextOrder: number;
   onSaved: () => void;
 }) {
   const [name, setName] = useState('');
-  const [kind, setKind] = useState<AssessmentKind>('individual');
+  const [chosenKind, setKind] = useState<AssessmentKind>('individual');
+  // course assessments are individual only
+  const kind: AssessmentKind = owner === 'COURSE' ? 'individual' : chosenKind;
   const [max, setMax] = useState('');
   const [error, setError] = useState('');
 
@@ -259,7 +268,9 @@ function NewAssessmentForm({
 
   return (
     <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
-      <span className="text-sm font-semibold">New {owner} assessment:</span>
+      <span className="text-sm font-semibold">
+        New {ownerLabel(owner)} assessment:
+      </span>
       <input
         className="input input-sm w-56"
         placeholder="Name (Quiz 1, Total, ERPNext/NodeRED)"
@@ -270,10 +281,11 @@ function NewAssessmentForm({
       <select
         className="select select-sm w-32"
         value={kind}
+        disabled={owner === 'COURSE'}
         onChange={(e) => setKind(e.target.value as AssessmentKind)}
       >
         <option value="individual">individual</option>
-        <option value="project">project</option>
+        {owner !== 'COURSE' && <option value="project">project</option>}
       </select>
       <input
         className="input input-sm w-24"
@@ -461,7 +473,7 @@ function AssessmentDialog({
     >
       <form onSubmit={submit} className="modal-box flex flex-col gap-3">
         <h3 className="text-lg font-bold">
-          Edit {assessment.owner} · {assessment.kind} assessment
+          Edit {ownerLabel(assessment.owner)} · {assessment.kind} assessment
         </h3>
         {error && (
           <div className="alert alert-error alert-soft text-sm">{error}</div>

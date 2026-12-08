@@ -4,15 +4,15 @@ import {
   type Assessment,
   type AssessmentComponent,
   type IndividualScore,
-  type Owner,
   type ProjectScore,
+  type ScoreOwner,
   pb,
 } from './pb';
 
 export const scoreKeys = {
   assessments: ['assessments'] as const,
   components: ['components'] as const,
-  individual: (owner: Owner) => ['individual_scores', owner] as const,
+  individual: (owner: ScoreOwner) => ['individual_scores', owner] as const,
   project: (assessmentId: string) => ['project_scores', assessmentId] as const,
 };
 
@@ -67,7 +67,7 @@ export function useComponents() {
 }
 
 /** Individual scores of one owner, keyed "studentId|assessmentId". */
-export function useIndividualScores(owner: Owner) {
+export function useIndividualScores(owner: ScoreOwner) {
   return useQuery({
     queryKey: scoreKeys.individual(owner),
     queryFn: async () => {

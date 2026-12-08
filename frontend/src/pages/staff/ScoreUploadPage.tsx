@@ -5,7 +5,15 @@ import { OwnerTabs } from '../../components/OwnerTabs';
 import { useUser } from '../../lib/auth';
 import { parseCsvFile } from '../../lib/csv';
 import { useOwnerParam } from '../../lib/owner';
-import { type Owner, errMsg, pb } from '../../lib/pb';
+import {
+  OWNERS,
+  type Owner,
+  SCORE_OWNERS,
+  type ScoreOwner,
+  errMsg,
+  ownerLabel,
+  pb,
+} from '../../lib/pb';
 import { useAssessments, useInvalidateScores } from '../../lib/scores';
 import PrepareSheet from './PrepareSheet';
 
@@ -38,14 +46,17 @@ const badge: Record<Status, string> = {
 
 export default function ScoreUploadPage() {
   const user = useUser();
-  const [chosenOwner, setOwner] = useOwnerParam();
-  // instructors upload only their own scores; admins pick
-  const owner: Owner = user?.is_admin
-    ? chosenOwner
-    : (user?.instructor_code as Owner);
   const [params, setParams] = useSearchParams();
   const kind: Kind =
     params.get('kind') === 'project' ? 'project' : 'individual';
+  // course scores are individual only
+  const owners: readonly ScoreOwner[] =
+    kind === 'project' ? OWNERS : SCORE_OWNERS;
+  const [chosenOwner, setOwner] = useOwnerParam(owners);
+  // instructors upload only their own scores; admins pick (course included)
+  const owner: ScoreOwner = user?.is_admin
+    ? chosenOwner
+    : (user?.instructor_code as Owner);
   const invalidate = useInvalidateScores();
   const assessments = useAssessments();
   const projectAssessments = (assessments.data ?? []).filter(
@@ -176,9 +187,10 @@ export default function ScoreUploadPage() {
               reset();
               setOwner(o);
             }}
+            owners={owners}
           />
         ) : (
-          <span className="badge badge-lg">{owner}</span>
+          <span className="badge badge-lg">{ownerLabel(owner)}</span>
         )}
       </div>
 
@@ -231,10 +243,10 @@ export default function ScoreUploadPage() {
           {kind === 'individual' ? (
             <p>
               Wide format: <code>student_id</code> then one column per{' '}
-              <b>{owner}</b> individual assessment, matched by name (e.g.{' '}
-              <code>student_id,Quiz 1,Quiz 2,Attendance,Total</code>). Values
-              must be numbers. Columns <code>name</code>, <code>section</code>{' '}
-              and <code>project</code> are ignored.
+              <b>{ownerLabel(owner)}</b> individual assessment, matched by name
+              (e.g. <code>student_id,Quiz 1,Quiz 2,Attendance,Total</code>).
+              Values must be numbers. Columns <code>name</code>,{' '}
+              <code>section</code> and <code>project</code> are ignored.
             </p>
           ) : (
             <p>

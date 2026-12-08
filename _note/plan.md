@@ -85,7 +85,7 @@ Students never write scores and never see peer-review scores they received.
 ### `assessments`
 | Field | Notes |
 |---|---|
-| owner | `NR` / `AC` / `SR` |
+| owner | `COURSE` / `NR` / `AC` / `SR` |
 | kind | `individual` / `project` |
 | name | e.g. `Quiz 1`, `Attendance`, `Total`, `ERPNext/NodeRED` |
 | visible_to_student | bool — hidden items (not yet released, or never shown) |
@@ -93,6 +93,10 @@ Students never write scores and never see peer-review scores they received.
 
 - **No calculation anywhere.** "Total" is just another `individual` assessment entered manually.
 - Individual assessments are per-student only, not tied to projects.
+- **Course scores** (owner `COURSE`, added 2026-12-08): numbers that belong to no single instructor,
+  e.g. the overall course score. **Individual only** (projects always belong to an instructor),
+  **admin only** to write, any instructor reads. Same visibility toggle and guards as everything
+  else (no separate release or lock). No letter grades on this platform. See "Course scores notes".
 
 ### `assessment_components` (project assessments only)
 | Field | Notes |
@@ -183,8 +187,9 @@ instructor can reset a student's reviews in a round.
 - Instructors/admin use the collection API with rules:
   read = any instructor; write = `assessment.owner = @request.auth.instructor_code || @request.auth.is_admin`.
 
-Student page layout: one tab per instructor → individual items, then one section per project the student
-belongs to (components + comments). Student with only an NR project sees nothing for AC projects.
+Student page layout: first a **ภาพรวมรายวิชา** tab (course scores, if any are visible), then one tab
+per instructor → individual items, then one section per project the student belongs to (components
++ comments). Student with only an NR project sees nothing for AC projects.
 
 ---
 
@@ -500,6 +505,27 @@ Things to keep in mind in production:
   settings come with phase 4.
 - **Deploy checklist for phase 3:** same as phase 2 (build, copy binary + `pb_public`); the new
   migration runs on start; no new env settings.
+
+### Course scores notes (built 2026-12-08)
+- **Why:** the overall score combines all instructors, so it does not belong in NR's, AC's or SR's
+  tab. Decided with NR: admin only, individual only, no separate release/lock, first tab on `/me`.
+- **Backend:** migration `1765600000_course_owner.go` adds `COURSE` to `assessments.owner` only
+  (projects, memberships and peer rounds keep NR/AC/SR). The existing write rule
+  (`owner = @request.auth.instructor_code || is_admin`) already makes course items admin-only,
+  since no instructor has the code `COURSE`. `roster.go`: `courseOwner`, `scoreOwners` (course
+  first). Hook in `scores.go` rejects non-individual course assessments; `canWriteOwner` accepts
+  `COURSE` (admins only); the project CSV import rejects owner `COURSE`. `/api/me/scores` returns
+  the course group first (`instructorName` empty).
+- **Frontend:** `SCORE_OWNERS` / `ScoreOwner` / `ownerLabel` in `lib/pb.ts` (`OWNERS` stays the
+  three instructors). A **Course** tab on Assessments (kind fixed to individual), Scores →
+  individual, Upload → individual CSV (admin), and All scores (course columns first, no project
+  column). Projects, Students, Peer and the project views stay NR/AC/SR. Student tab label
+  "ภาพรวมรายวิชา".
+- **Verified (2026-12-08)** on a copy of the dev DB: migration applied; course project assessment
+  → 400; course individual created + CSV import committed; project import with `COURSE` → 400;
+  non-admin AC instructor create/import course → refused, read allowed; student `/api/me/scores`
+  lists the course group first.
+- **Deploy:** same as phase 2/3 (build, copy binary + `pb_public`); the migration runs on start.
 
 ### Tesseract spike results (2026-12-07, tesseract 5.5.5, `-l tha+eng`, 44 sample images, Windows)
 - Speed: ~0.7 s per image on average (max 2 s), about 4× faster than the 3 s estimate in §7.2.

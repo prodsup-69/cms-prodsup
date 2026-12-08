@@ -12,6 +12,13 @@ import (
 
 var owners = []string{"NR", "AC", "SR"}
 
+// courseOwner owns course-wide assessments (e.g. the overall score) that belong
+// to no single instructor: individual only, written by admins only.
+const courseOwner = "COURSE"
+
+// scoreOwners: every assessment owner, course first (the student page's tab order).
+var scoreOwners = append([]string{courseOwner}, owners...)
+
 // basic shape check only; any domain is allowed
 var emailRe = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
 

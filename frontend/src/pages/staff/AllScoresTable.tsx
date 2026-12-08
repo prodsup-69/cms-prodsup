@@ -1,7 +1,13 @@
 import { useMemo, useState } from 'react';
 
 import { downloadCsv } from '../../lib/csv';
-import { OWNERS, type Owner, type User, errMsg } from '../../lib/pb';
+import {
+  SCORE_OWNERS,
+  type ScoreOwner,
+  type User,
+  errMsg,
+  ownerLabel,
+} from '../../lib/pb';
 import { useRoster } from '../../lib/roster';
 import {
   fmtNum,
@@ -14,7 +20,7 @@ import {
 /** One column of the wide table. */
 interface Col {
   key: string;
-  owner: Owner;
+  owner: ScoreOwner;
   label: string;
   hidden: boolean; // not visible to students
   /** cell text (and tooltip) for a student */
@@ -34,31 +40,36 @@ export default function AllScoresTable() {
   const nr = useIndividualScores('NR');
   const ac = useIndividualScores('AC');
   const sr = useIndividualScores('SR');
+  const course = useIndividualScores('COURSE');
   const projectScores = useAllProjectScores();
-  const [scope, setScope] = useState<Owner | 'all'>('all');
+  const [scope, setScope] = useState<ScoreOwner | 'all'>('all');
   const [q, setQ] = useState('');
   const [section, setSection] = useState('');
 
   const indiv = useMemo(
-    () => ({ NR: nr.data, AC: ac.data, SR: sr.data }),
-    [nr.data, ac.data, sr.data],
+    () => ({ COURSE: course.data, NR: nr.data, AC: ac.data, SR: sr.data }),
+    [course.data, nr.data, ac.data, sr.data],
   );
 
   const cols = useMemo(() => {
     const out: Col[] = [];
-    const owners = scope === 'all' ? OWNERS : [scope];
+    const owners = scope === 'all' ? SCORE_OWNERS : [scope];
     for (const owner of owners) {
+      // course scores are individual only: no project column
       const projectOf = (s: User) => {
-        const m = r.memberOf.get(s.id)?.[owner];
+        const m =
+          owner === 'COURSE' ? undefined : r.memberOf.get(s.id)?.[owner];
         return m ? r.projectById.get(m.project) : undefined;
       };
-      out.push({
-        key: `${owner}|project`,
-        owner,
-        label: 'Project',
-        hidden: false,
-        get: (s) => ({ text: projectOf(s)?.code ?? '' }),
-      });
+      if (owner !== 'COURSE') {
+        out.push({
+          key: `${owner}|project`,
+          owner,
+          label: 'Project',
+          hidden: false,
+          get: (s) => ({ text: projectOf(s)?.code ?? '' }),
+        });
+      }
       const list = (assessments.data ?? []).filter((a) => a.owner === owner);
       for (const a of list.filter((a) => a.kind === 'individual')) {
         out.push({
@@ -117,17 +128,29 @@ export default function AllScoresTable() {
         s.name.toLowerCase().includes(needle)),
   );
 
-  const queries = [r, assessments, components, nr, ac, sr, projectScores];
+  const queries = [
+    r,
+    assessments,
+    components,
+    course,
+    nr,
+    ac,
+    sr,
+    projectScores,
+  ];
   if (queries.some((x) => x.isLoading))
     return <span className="loading loading-spinner" />;
   const err = queries.map((x) => x.error).find(Boolean);
   if (err) return <div className="alert alert-error">{errMsg(err)}</div>;
 
   // header groups: consecutive columns of the same owner
-  const groups = (scope === 'all' ? OWNERS : [scope]).map((o) => ({
-    owner: o,
-    span: cols.filter((c) => c.owner === o).length,
-  }));
+  const groups = (scope === 'all' ? SCORE_OWNERS : [scope])
+    .map((o) => ({
+      owner: o,
+      span: cols.filter((c) => c.owner === o).length,
+    }))
+    // e.g. no course assessments yet
+    .filter((g) => g.span > 0);
 
   const exportCsv = () =>
     downloadCsv(`all_scores${scope === 'all' ? '' : `_${scope}`}.csv`, [
@@ -135,7 +158,7 @@ export default function AllScoresTable() {
         'student_id',
         'name',
         'section',
-        ...cols.map((c) => `${c.owner} ${c.label}`),
+        ...cols.map((c) => `${ownerLabel(c.owner)} ${c.label}`),
       ],
       ...rows.map((s) => [
         s.student_id,
@@ -151,12 +174,12 @@ export default function AllScoresTable() {
         <select
           className="select select-sm w-40"
           value={scope}
-          onChange={(e) => setScope(e.target.value as Owner | 'all')}
+          onChange={(e) => setScope(e.target.value as ScoreOwner | 'all')}
         >
-          <option value="all">All instructors</option>
-          {OWNERS.map((o) => (
+          <option value="all">All (course + instructors)</option>
+          {SCORE_OWNERS.map((o) => (
             <option key={o} value={o}>
-              {o} only
+              {ownerLabel(o)} only
             </option>
           ))}
         </select>
@@ -205,7 +228,7 @@ export default function AllScoresTable() {
                   colSpan={g.span}
                   className="border-l border-base-300 text-center text-sm"
                 >
-                  {g.owner}
+                  {ownerLabel(g.owner)}
                 </th>
               ))}
             </tr>

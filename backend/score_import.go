@@ -136,6 +136,9 @@ func registerScoreImportRoutes(se *core.ServeEvent) {
 		if !canWriteOwner(e.Auth, body.Owner) {
 			return e.ForbiddenError("You can only import your own scores.", nil)
 		}
+		if body.Owner == courseOwner {
+			return e.BadRequestError("Course scores are individual only.", nil)
+		}
 		if strings.TrimSpace(body.Assessment) == "" {
 			return e.BadRequestError("Pick a project assessment.", nil)
 		}

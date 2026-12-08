@@ -5,8 +5,20 @@ export const pb = new PocketBase(import.meta.env.VITE_BACKEND_URL || '/');
 // React Query de-duplicates requests itself; SDK auto-cancel would abort them.
 pb.autoCancellation(false);
 
+/** Instructors: own projects, peer rounds and assessments. */
 export const OWNERS = ['NR', 'AC', 'SR'] as const;
 export type Owner = (typeof OWNERS)[number];
+
+/**
+ * Assessment owners: the instructors plus COURSE, for course-wide individual
+ * scores (e.g. the overall score) that belong to no instructor. Admin-only.
+ */
+export const SCORE_OWNERS = ['COURSE', ...OWNERS] as const;
+export type ScoreOwner = (typeof SCORE_OWNERS)[number];
+
+export function ownerLabel(o: ScoreOwner): string {
+  return o === 'COURSE' ? 'Course' : o;
+}
 
 export interface User extends RecordModel {
   email: string;
@@ -55,7 +67,7 @@ export function errMsg(e: unknown, fallback?: string): string {
 export type AssessmentKind = 'individual' | 'project';
 
 export interface Assessment extends RecordModel {
-  owner: Owner;
+  owner: ScoreOwner;
   kind: AssessmentKind;
   name: string;
   visible_to_student: boolean;
@@ -87,8 +99,8 @@ export interface ProjectScore extends RecordModel {
   comments: string[] | null;
 }
 
-/** Admins write any owner's scores; instructors only their own. */
-export function canWrite(user: User | null, owner: Owner): boolean {
+/** Admins write any owner's scores (course included); instructors only their own. */
+export function canWrite(user: User | null, owner: ScoreOwner): boolean {
   return !!user && (user.is_admin || user.instructor_code === owner);
 }
 
