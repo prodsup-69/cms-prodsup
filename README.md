@@ -229,6 +229,7 @@ Back up `pb_data/` regularly (see [5. Backups](#5-backups)).
 Take a backup first (see [5. Backups](#5-backups)): migrations run on restart and cannot be undone.
 
 ```bash
+SERVER=nnnpooh@stuff-pm1.lan
 ./deploy/build.sh
 scp dist/cms-prodsup $SERVER:~/cms-prodsup/cms-prodsup.new
 scp dist/run.sh $SERVER:~/cms-prodsup/
