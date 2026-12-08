@@ -134,7 +134,7 @@ Unique `(project, component)`. Hook checks `project.owner == component.assessmen
 | student | → users (set by hook) |
 | slot | `course` / `NR` / `AC` / `SR` |
 | image | file, image types only, ≤ 5 MB |
-| sha256 | set by hook (duplicate detection) |
+| sha256 | set by hook (info for staff only; the same image in several slots is allowed, see §7.3) |
 | status | `queued` / `processing` / `approved` / `needs_review` / `rejected` |
 | ocr_score, ocr_text, ocr_details | worker output |
 | decided_by | `ocr` / `timeout` / `mode` / user id of instructor |
@@ -252,7 +252,6 @@ Also editable in a form (grid of projects × components, comment list per cell; 
 |---|---|
 | OCR score ≥ threshold | `approved` |
 | OCR score < threshold | `needs_review` (**never auto-reject**) |
-| Same image (sha256) in two slots | `needs_review` |
 | Queued longer than `auto_approve_minutes` | `approved` (decided_by = timeout) |
 | OCR error / tesseract failure | `approved` (lenient) + logged |
 | `ocr_mode = approve_all` | approved immediately, no OCR |
@@ -260,13 +259,22 @@ Also editable in a form (grid of projects × components, comment list per cell; 
 
 Only instructors reject (with reason). Instructors can override any status.
 
+The same image in several slots is **allowed**: each slot is judged only on its own keywords.
+One screenshot of the evaluation page usually lists all three instructors; in the 2025 data
+150 of 206 students uploaded the same file to more than one slot (a sha256 rule would have sent
+~73% of the class to manual review). (Decided 2026-12-09.)
+
 Keywords (fuzzy partial match, weighted):
 - course: `255217`, `ประเมินแล้ว`
 - NR: `นิรันดร์`, `พิสุทธอานนท์`, `ประเมินแล้ว`
 - AC: `อนิรุท`, `ไชยจารุวณิช`, `ประเมินแล้ว`
 - SR: `ศักดิ์เกษม`, `ระมิงค์วงศ์`, `ประเมินแล้ว`
 
-Tune with last year's sample images in `_previous_version/prototype/src/images/`.
+Tune with last year's images in `prototype/data_2025/` (Course/NR/AC/SR, one per student, see `manifest.csv`).
+Regenerate with `go run ./tools/prepdata` from `backend/` (last upload per student and slot from the
+2025 backup in `prototype/_backup_production_2025/`, resized like the browser: ≤ 1600 px, JPEG q85).
+All kept images scored ≥ 60 in 2025 (failed attempts were replaced), so the set measures
+false negatives only.
 
 ### 7.4 Unlock computation
 `scores_unlocked = evalOK && peerOK`, where
@@ -360,7 +368,7 @@ exist since phase 1; phase 4 adds the `eval_submissions` collection and `evalOK`
      preview → commit pattern), manual CRUD, membership moves, unassigned check per instructor.
    - **Deploy skeleton to the server**: pixi `linux-64`, frontend built into `pb_public`, supervisord,
      real Gmail SMTP from the server, `pb_data/` backup.
-   - **Tesseract spike** (~1 h): run Thai OCR on `_previous_version/prototype/src/images/` to check the
+   - **Tesseract spike** (~1 h): run Thai OCR on `prototype/data_2025/` to check the
      keywords are readable. Informs phase 4b; no app code.
 2. **Student scores** ✅
    - Migrations: `assessments`, `assessment_components`, `individual_scores`, `project_scores`.
