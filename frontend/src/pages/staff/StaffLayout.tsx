@@ -1,9 +1,12 @@
-import { Link, NavLink, Outlet } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 
 import { logout, useUser } from '../../lib/auth';
 
 export default function StaffLayout() {
   const user = useUser();
+  const { pathname } = useLocation();
+  // The score tables have many columns: let them use almost the full width.
+  const wide = pathname === '/staff/scores';
   const links = [
     { to: '/staff', label: 'Home', end: true },
     { to: '/staff/students', label: 'Students' },
@@ -57,7 +60,7 @@ export default function StaffLayout() {
           </ul>
         </div>
       </div>
-      <main className="mx-auto max-w-6xl p-4">
+      <main className={`mx-auto p-4 ${wide ? 'max-w-[120rem]' : 'max-w-6xl'}`}>
         <Outlet />
       </main>
     </div>

@@ -107,6 +107,40 @@ export function fmtNum(n: number | null | undefined): string {
   return String(Math.round(n * 1000) / 1000);
 }
 
+export interface ScoreSum {
+  /** Sum of the numeric values. */
+  total: number;
+  /** How many values were numbers. */
+  numeric: number;
+  /** How many were filled in but not numbers (e.g. "B+", "8,5"). */
+  bad: number;
+  /** How many were empty or missing. */
+  empty: number;
+}
+
+/**
+ * Add up project score values (free text). Display only: totals are not
+ * stored anywhere.
+ */
+export function sumScores(values: (string | null | undefined)[]): ScoreSum {
+  const r: ScoreSum = { total: 0, numeric: 0, bad: 0, empty: 0 };
+  for (const raw of values) {
+    const v = (raw ?? '').trim();
+    if (!v) {
+      r.empty++;
+      continue;
+    }
+    const n = Number(v);
+    if (Number.isFinite(n)) {
+      r.total += n;
+      r.numeric++;
+    } else {
+      r.bad++;
+    }
+  }
+  return r;
+}
+
 /** Every project score (all owners), keyed "projectId|componentId". */
 export function useAllProjectScores() {
   return useQuery({

@@ -39,12 +39,18 @@ Needs a dashboard (superuser) login. Works locally and on the server.
    **Console**, and paste, replacing `PASTE_TOKEN_HERE` with the copied token:
 
    ```js
-   const t = 'PASTE_TOKEN_HERE';
-   const r = await (await fetch('/api/collections/users/auth-refresh', {
-     method: 'POST', headers: { Authorization: t },
-   })).json();
-   localStorage.setItem('pocketbase_auth', JSON.stringify({ token: r.token, record: r.record }));
-   location.href = '/me';
+   const t = "PASTE_TOKEN_HERE";
+   const r = await (
+     await fetch("/api/collections/users/auth-refresh", {
+       method: "POST",
+       headers: { Authorization: t },
+     })
+   ).json();
+   localStorage.setItem(
+     "pocketbase_auth",
+     JSON.stringify({ token: r.token, record: r.record }),
+   );
+   location.href = "/me";
    ```
 
 You now see exactly what the student sees (`/me` scores or lock checklist, `/me/peer`). The token
@@ -216,9 +222,11 @@ Client IPs: nothing to do. A migration (`backend/migrations/1765200000_trusted_p
 instead of the proxy's WireGuard IP and the per-IP rate limits apply per student. This is only
 safe while `HTTP_ADDR` is reachable through the proxy alone.
 
-Back up `pb_data/` (the dashboard can schedule backups).
+Back up `pb_data/` regularly (see [5. Backups](#5-backups)).
 
 ### 3. Updates
+
+Take a backup first (see [5. Backups](#5-backups)): migrations run on restart and cannot be undone.
 
 ```bash
 ./deploy/build.sh
@@ -261,3 +269,57 @@ pixi run tesseract --list-langs                  # must list "tha" (included in 
 The binary is `~/cms-prodsup/ocr/.pixi/envs/default/bin/tesseract`. Call it by that absolute
 path (not `pixi run`), so the app does not depend on `PATH` under supervisord. After changing
 `pixi.toml` or `pixi.lock`, copy both again and rerun `pixi install --frozen`.
+
+### 5. Backups
+
+All state is in `~/cms-prodsup/pb_data/`: `data.db` (the database), `auxiliary.db` (logs) and
+`storage/` (uploaded files). Everything else can be rebuilt from the repo, except `.env`: keep a
+copy of it somewhere safe as well.
+
+Stop the app, archive `pb_data/`, start it again (a few seconds of downtime). Stopping first
+matters: SQLite keeps recent writes in `data.db-wal`, so copying the files of a running server
+can give an inconsistent database.
+
+On the server:
+
+```bash
+mkdir -p ~/backups
+sudo supervisorctl stop cms-prodsup
+tar czf ~/backups/pb_data_$(date +%F_%H%M).tgz -C ~/cms-prodsup pb_data
+sudo supervisorctl start cms-prodsup
+sudo supervisorctl status cms-prodsup          # → RUNNING
+```
+
+Or in one line from the dev machine:
+
+```bash
+ssh -t $SERVER 'mkdir -p ~/backups && sudo supervisorctl stop cms-prodsup && tar czf ~/backups/pb_data_$(date +%F_%H%M).tgz -C ~/cms-prodsup pb_data; sudo supervisorctl start cms-prodsup'
+```
+
+(The `;` before `start` restarts the app even if `tar` fails.)
+
+A backup on the same disk does not survive a disk failure, so also copy it off the server.
+From the dev machine:
+
+```bash
+mkdir -p ~/prodsup-backups
+scp "$SERVER:~/backups/pb_data_*.tgz" ~/prodsup-backups/
+```
+
+Keep these outside the repo: they contain student data and must never be committed.
+
+Old archives are not deleted automatically: remove them now and then with
+`ls -t ~/backups/pb_data_*.tgz | tail -n +8 | xargs -r rm` (keeps the newest 7).
+
+**Restore** (on the server):
+
+```bash
+sudo supervisorctl stop cms-prodsup
+cd ~/cms-prodsup
+mv pb_data pb_data.broken_$(date +%F_%H%M)     # keep the current one until the restore is checked
+tar xzf ~/backups/pb_data_<timestamp>.tgz      # recreates pb_data/
+sudo supervisorctl start cms-prodsup
+```
+
+Run the same or a newer binary than the one that made the backup. A newer one migrates the old
+schema on start, but an older binary cannot read a newer schema.

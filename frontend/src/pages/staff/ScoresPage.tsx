@@ -21,8 +21,10 @@ import {
 } from '../../lib/pb';
 import { useRoster } from '../../lib/roster';
 import {
+  type ScoreSum,
   fmtNum,
   scoreKeys,
+  sumScores,
   useAssessments,
   useComponents,
   useIndividualScores,
@@ -339,6 +341,7 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
     component: AssessmentComponent;
   } | null>(null);
   const [renaming, setRenaming] = useState<Project | null>(null);
+  const [sort, setSort] = useState<'none' | 'desc' | 'asc'>('none');
 
   const projectAssessments = (assessments.data ?? []).filter(
     (a) => a.owner === owner && a.kind === 'project',
@@ -366,6 +369,53 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
       </p>
     );
   }
+
+  // Display-only totals: visible components only, so they match the student view.
+  const visibleComps = comps.filter((c) => c.visible_to_student);
+  const totals = new Map(
+    projects.map((p) => [
+      p.id,
+      sumScores(
+        visibleComps.map((c) => scores.data?.get(`${p.id}|${c.id}`)?.value),
+      ),
+    ]),
+  );
+  const sortKey = (p: Project) => {
+    const t = totals.get(p.id)!;
+    return t.numeric > 0 ? t.total : null;
+  };
+  const rows =
+    sort === 'none'
+      ? projects
+      : [...projects].sort((a, b) => {
+          const x = sortKey(a);
+          const y = sortKey(b);
+          if (x === null || y === null)
+            return x === y ? 0 : x === null ? 1 : -1;
+          return sort === 'desc' ? y - x : x - y;
+        });
+  // Averages over the projects that have a number (empty / letters skipped).
+  const avg = (sum: number, n: number) =>
+    n ? fmtNum(Math.round((sum / n) * 100) / 100) : '';
+  const compAverage = (c: AssessmentComponent) => {
+    const s = sumScores(
+      projects.map((p) => scores.data?.get(`${p.id}|${c.id}`)?.value),
+    );
+    return avg(s.total, s.numeric);
+  };
+  const scored = [...totals.values()].filter((t) => t.numeric > 0);
+  const totalAverage = avg(
+    scored.reduce((s, t) => s + t.total, 0),
+    scored.length,
+  );
+  const max = assessment.max;
+
+  // Project and Total columns stay put while scrolling sideways. The Project
+  // cell has a fixed width (w-56 = inner w-50 + table-sm padding) so Total
+  // can be pinned right after it at left-56.
+  const pinProject = 'sticky left-0 w-56 min-w-56 max-w-56 bg-base-100';
+  const pinTotal =
+    'sticky left-56 border-r border-base-300 bg-base-100 text-right whitespace-nowrap';
 
   return (
     <div className="flex flex-col gap-3">
@@ -412,7 +462,32 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
           <table className="table table-pin-rows table-sm">
             <thead>
               <tr>
-                <th>Project</th>
+                <th className={pinProject}>Project</th>
+                <th className={pinTotal}>
+                  <button
+                    type="button"
+                    className="cursor-pointer hover:underline"
+                    title="Visible components only. Click to sort."
+                    onClick={() =>
+                      setSort(
+                        sort === 'none'
+                          ? 'desc'
+                          : sort === 'desc'
+                            ? 'asc'
+                            : 'none',
+                      )
+                    }
+                  >
+                    Total
+                    {max ? (
+                      <span className="font-normal opacity-60">
+                        {' '}
+                        /{fmtNum(max)}
+                      </span>
+                    ) : null}
+                    {sort === 'desc' ? ' ↓' : sort === 'asc' ? ' ↑' : ''}
+                  </button>
+                </th>
                 {comps.map((c) => (
                   <th
                     key={c.id}
@@ -425,17 +500,23 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
               </tr>
             </thead>
             <tbody>
-              {projects.map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id} className="align-top">
                   <td
-                    className={`whitespace-nowrap ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
+                    className={`${pinProject} ${editable ? 'cursor-pointer hover:bg-base-200' : ''}`}
                     title={editable ? 'Click to rename' : undefined}
                     onClick={() => editable && setRenaming(p)}
                   >
-                    <div className="font-semibold">{p.code}</div>
-                    <div className="text-xs text-base-content/60">
+                    <div className="w-50 truncate font-semibold">{p.code}</div>
+                    <div
+                      className="w-50 truncate text-xs text-base-content/60"
+                      title={p.name}
+                    >
                       {p.name} · {r.membersOf.get(p.id)?.length ?? 0} members
                     </div>
+                  </td>
+                  <td className={pinTotal}>
+                    <TotalCell sum={totals.get(p.id)!} max={max} />
                   </td>
                   {comps.map((c) => {
                     const s = scores.data?.get(`${p.id}|${c.id}`);
@@ -459,6 +540,20 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <th className={pinProject}>Average</th>
+                <th className={pinTotal}>{totalAverage}</th>
+                {comps.map((c) => (
+                  <th
+                    key={c.id}
+                    className={c.visible_to_student ? '' : 'opacity-50'}
+                  >
+                    {compAverage(c)}
+                  </th>
+                ))}
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
@@ -479,6 +574,41 @@ function ProjectGrid({ owner, editable }: { owner: Owner; editable: boolean }) {
           project={renaming}
           onClose={() => setRenaming(null)}
         />
+      )}
+    </div>
+  );
+}
+
+/** Sum of the visible components, with warnings for gaps and over-max. */
+function TotalCell({ sum, max }: { sum: ScoreSum; max: number }) {
+  const count = sum.numeric + sum.bad + sum.empty;
+  if (sum.numeric === 0 && sum.bad === 0) {
+    return <span className="text-base-content/40">–</span>;
+  }
+  const over = !!max && sum.total > max;
+  return (
+    <div className="flex flex-col items-end">
+      <span
+        className={`font-semibold ${over ? 'text-error' : ''}`}
+        title={over ? `Over the max of ${fmtNum(max)}` : undefined}
+      >
+        {sum.bad > 0 && (
+          <span
+            className="mr-1 cursor-help text-warning"
+            title={`${sum.bad} non-numeric value${sum.bad > 1 ? 's' : ''} ignored`}
+          >
+            ⚠
+          </span>
+        )}
+        {fmtNum(sum.total)}
+      </span>
+      {sum.empty > 0 && (
+        <span
+          className="text-xs text-base-content/50"
+          title="Components with a value / visible components"
+        >
+          ({count - sum.empty}/{count})
+        </span>
       )}
     </div>
   );

@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 
 import { useUser } from '../../lib/auth';
 import { errMsg, pb } from '../../lib/pb';
-import { fmtNum } from '../../lib/scores';
+import { fmtNum, sumScores } from '../../lib/scores';
 
 interface MyScores {
   status: {
@@ -202,6 +202,35 @@ function ScoreTabs({ owners }: { owners: MyScores['owners'] }) {
 
 type MyProject = MyScores['owners'][number]['projects'][number];
 
+/**
+ * Sum of the components shown (the API only sends visible ones). Display only.
+ * Not shown when nothing is scored yet or when a value is not a number (e.g. B+).
+ */
+function ProjectTotal({
+  assessment: a,
+}: {
+  assessment: MyProject['assessments'][number];
+}) {
+  const s = sumScores(a.components.map((c) => c.value));
+  if (s.numeric === 0 || s.bad > 0) return null;
+  return (
+    <div className="flex items-center gap-2 border-t-2 border-base-300 pt-2">
+      <span className="font-medium">รวม</span>
+      {s.empty > 0 && (
+        <span className="text-xs text-base-content/60">
+          (ให้คะแนนแล้ว {s.numeric}/{a.components.length} หัวข้อ)
+        </span>
+      )}
+      <span className="ml-auto whitespace-nowrap">
+        <span className="text-lg font-semibold">{fmtNum(s.total)}</span>
+        {a.max ? (
+          <span className="text-base-content/60"> / {fmtNum(a.max)}</span>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 /** Comments start collapsed: tap a row to open its comments, or show all. */
 function ProjectCard({ project: p }: { project: MyProject }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -308,6 +337,7 @@ function ProjectCard({ project: p }: { project: MyProject }) {
                 );
               })}
             </ul>
+            <ProjectTotal assessment={a} />
           </div>
         ))}
       </div>
