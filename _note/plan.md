@@ -264,11 +264,30 @@ One screenshot of the evaluation page usually lists all three instructors; in th
 150 of 206 students uploaded the same file to more than one slot (a sha256 rule would have sent
 ~73% of the class to manual review). (Decided 2026-12-09.)
 
-Keywords (fuzzy partial match, weighted):
-- course: `255217`, `ประเมินแล้ว`
-- NR: `นิรันดร์`, `พิสุทธอานนท์`, `ประเมินแล้ว`
-- AC: `อนิรุท`, `ไชยจารุวณิช`, `ประเมินแล้ว`
-- SR: `ศักดิ์เกษม`, `ระมิงค์วงศ์`, `ประเมินแล้ว`
+Keywords (implemented in `backend/ocr/match.go`, 2026-12-09). Score 0–100 = weighted mean of two
+groups; a group's similarity is its best keyword; similarity < 0.7 counts as 0:
+- course — code (weight 3): `255217` **exact** (the page also lists `255215`, 1 edit away) or
+  fuzzy `Production Supporting Systems in Factories` (cropped screenshots lose the code column)
+- NR — name (weight 3): `นิรันดร์`, `พิสุทธอานนท์`, `NIRAND`, `PISUTHA`
+- AC — name (weight 3): `อนิรุท`, `ไชยจารุวณิช`, `ANIRUT`, `CHAIJARUWANICH`
+- SR — name (weight 3): `ศักดิ์เกษม`, `ระมิงค์วงศ์`, `SAKGASEM`, `RAMINGWONG`
+- all slots — status (weight 1): `ประเมินแล้ว` or `COMPLETE` (English UI)
+
+Fuzzy = edit distance of the keyword against the best-matching substring, on runes, after removing
+whitespace/zero-width characters, uppercasing and folding `ํา` → `ำ`.
+
+**Lenient by decision (2026-12-09):** name/code alone scores 75 and is approved, even without the
+status (OCR misses it often, esp. on the course slot). Making status count equally would send ~37
+of 823 genuine 2025 images (4.5%) to review; accepted risk: a screenshot taken before evaluating
+can be auto-approved.
+
+Results on 2025 data (threshold 60): pass course 93.2%, NR 94.7%, AC 95.1%, SR 88.8%. Failures
+are images without the name/code at all (evaluation form itself, cropped list, menu page), not
+fuzzy misses: right outcome = manual review. Course images pass an instructor slot only 1.5–1.9%.
+Tools (from `backend/`): `go run ./tools/ocrdump` (tesseract on all images →
+`prototype/ocr_2025.json`, ~1 min) then `go run ./tools/ocrscore` (scores the JSON, ~1 s;
+`-review <dir>` copies failed images + details for review).
+**Open:** manual review of the failed images is still to do (TODO in §10, phase 4b).
 
 Tune with last year's images in `prototype/data_2025/` (Course/NR/AC/SR, one per student, see `manifest.csv`).
 Regenerate with `go run ./tools/prepdata` from `backend/` (last upload per student and slot from the
@@ -386,6 +405,14 @@ exist since phase 1; phase 4 adds the `eval_submissions` collection and `evalOK`
      Usable on its own with `ocr_mode = manual` or `approve_all`.
    - **4b. OCR** — tesseract + weighted fuzzy keyword scoring tuned on sample images, `auto` mode,
      load test (200 students × 4 uploads).
+     - **TODO before production (NR, started 2026-12-09):** review the 58 images that fail the
+       current rules (§7.3): `go run ./tools/ocrscore -review ../prototype/ocr_review` from
+       `backend/`, then look at `prototype/ocr_review/<slot>/` (image + `.txt` with the matches
+       and the OCR text). For each one, decide: should pass (→ change keywords / `MinSim`, rerun,
+       check the cross matrix) or rightly goes to manual review. Also check why SR fails twice as
+       often (23 images): if screenshots are cropped before the SR row, fix the student
+       upload instructions instead of the rules. Do not switch `ocr_mode` to `auto` in production
+       before this is done.
 
 ### Go-live checklist (MVP, 2026-12-07)
 Before deploying:
